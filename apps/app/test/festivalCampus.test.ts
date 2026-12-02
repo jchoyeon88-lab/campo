@@ -12,7 +12,9 @@ import { connectionFromValues } from '../src/features/content/connection.ts';
 import { essayDestination, eventDestination, stageDestination, stallDestination } from '../src/features/content/destinations.ts';
 import { DEMO_CONTENT } from '../src/features/content/mock.ts';
 import { flowDestination, gateDestination, guideFlowDestination } from '../src/features/festival/flow.ts';
+import { festivalGuide } from '../src/features/festival/guide.ts';
 import { stallPlaces } from '../src/features/festival/boothPlaces.ts';
+import { computeRoute } from '../src/route/routeEngine.ts';
 import { placeDestination, planIntent, type Destination } from '../src/state/model.ts';
 import { META, bundleFrom, bundleOf, nodeFeature } from './helpers.ts';
 
@@ -36,31 +38,98 @@ async function filesOf(dir: string): Promise<Map<string, string>> {
   return files;
 }
 
+// 축제 지도에만 찍은 지점: 한양존 GateA·GateB, 프렌즈존 GateC 와 그 대기열 시작 지점(지도 편집기에서 사용자가 등록).
+const GATE_NODES = { 'gate-a': 'n_out_okpk39', 'gate-b': 'n_out_j0ij6x', 'gate-c': 'n_out_es2qym' } as const;
+const QUEUE_NODES = { 'queue-orange': 'n_out_5bi5v6', 'queue-yellow': 'n_out_etkix7', 'queue-purple': 'n_out_gbebq7' } as const;
+const FESTIVAL_NODE_IDS = [...Object.values(GATE_NODES), ...Object.values(QUEUE_NODES)];
+
+interface GeoJsonFeature { id?: string; properties?: Record<string, unknown> }
+const featuresOf = (text: string): GeoJsonFeature[] => (JSON.parse(text) as { features: GeoJsonFeature[] }).features;
+
 const stall = { ...DEMO_CONTENT.stalls[0]!, nodeId: 'n_festival_stall' };
 
 describe('축제 전용 지도 데이터(data/campuses/hanyang-seoul-festival)', () => {
-  it('일반 지도를 그대로 복사하고 campus.json의 id·name만 바꿨다', async () => {
+  it('일반 지도를 그대로 복사하고 campus.json과 축제용 outdoor.geojson만 다르다', async () => {
     const base = await filesOf(BASE_DIR);
     const festival = await filesOf(FESTIVAL_DIR);
     expect([...festival.keys()].sort()).toEqual([...base.keys()].sort());
     for (const [path, text] of base) {
-      if (path === 'campus.json') continue;
+      if (path === 'campus.json' || path === 'outdoor.geojson') continue;
       expect(festival.get(path), path).toBe(text);
     }
     const meta = JSON.parse(festival.get('campus.json')!) as { id: string; name: string; schema_version: string };
     expect(meta.id).toBe(FESTIVAL_CAMPUS_ID);
     expect(meta.name).toBe('한양대학교 서울캠퍼스 (축제)');
     expect(meta.schema_version).toBe('0.2');
+    // outdoor.geojson은 일반 지도의 피처를 그대로 두고 게이트·대기열 지점과 그 길만 더한다.
+    const baseOutdoor = new Map(featuresOf(base.get('outdoor.geojson')!).map((feature) => [feature.id, feature]));
+    const festivalOutdoor = new Map(featuresOf(festival.get('outdoor.geojson')!).map((feature) => [feature.id, feature]));
+    for (const [id, feature] of baseOutdoor) expect(festivalOutdoor.get(id), id).toEqual(feature);
+    const added = [...festivalOutdoor.keys()].filter((id) => !baseOutdoor.has(id));
+    for (const id of FESTIVAL_NODE_IDS) expect(added, id).toContain(id);
   });
 
-  it('앱이 읽는 모양(번들)으로도 id·지점 수가 같다', async () => {
+  it('앱이 읽는 모양(번들)에서도 일반 지도 지점을 그대로 두고 축제 지점을 더한다', async () => {
     const base = loadBundledCampus(await bundleOf(BASE_DIR, CAMPUS_ID));
     const festival = loadBundledCampus(await bundleOf(FESTIVAL_DIR, FESTIVAL_CAMPUS_ID));
     expect(festival.info.id).toBe(FESTIVAL_CAMPUS_ID);
     expect(festival.info.name).toBe('한양대학교 서울캠퍼스 (축제)');
-    expect(festival.counts).toEqual(base.counts);
-    // 지점 id는 같다(같은 캠퍼스를 복사했으므로) — 축제 지도에만 찍은 게이트·부스는 이 위에 더한다.
-    expect([...festival.graph.nodes.keys()].sort()).toEqual([...base.graph.nodes.keys()].sort());
+    expect(festival.counts.buildings).toBe(base.counts.buildings);
+    // 지점 id는 일반 지도의 것을 모두 갖고, 축제 지도에만 찍은 게이트·대기열 지점이 더 있다.
+    for (const [id, node] of base.graph.nodes) expect(festival.graph.nodes.get(id), id).toEqual(node);
+    const addedNodes = [...festival.graph.nodes.keys()].filter((id) => !base.graph.nodes.has(id));
+    expect(addedNodes.length).toBeGreaterThan(0);
+    for (const id of FESTIVAL_NODE_IDS) {
+      expect(addedNodes, id).toContain(id);
+      expect(base.graph.nodes.has(id), id).toBe(false);
+    }
+  });
+});
+
+describe('축제 게이트·대기열 지점 연결', () => {
+  it('축제 데이터의 게이트 3곳과 대기열 3곳이 등록한 지점 id를 들고 있다', () => {
+    const guide = festivalGuide(DEMO_CONTENT.festivals[0]);
+    expect(Object.fromEntries(guide.gates.map((gate) => [gate.id, gate.nodeId]))).toEqual(GATE_NODES);
+    const queues = guide.flows.filter((flow) => flow.kind === 'queue');
+    expect(Object.fromEntries(queues.map((flow) => [flow.id, [flow.fromNodeId, flow.nodeId]])))
+      .toEqual({ 'queue-orange': ['n_out_5bi5v6', 'n_out_j0ij6x'], 'queue-yellow': ['n_out_etkix7', 'n_out_okpk39'], 'queue-purple': ['n_out_gbebq7', 'n_out_es2qym'] });
+    // 대기열의 도착지는 그 존의 게이트다.
+    for (const [queueId, gateId] of [['queue-orange', 'gate-b'], ['queue-yellow', 'gate-a'], ['queue-purple', 'gate-c']] as const) {
+      expect(queues.find((flow) => flow.id === queueId)?.nodeId).toBe(GATE_NODES[gateId]);
+      expect(guide.gates.find((gate) => gate.id === gateId)?.nodeId).toBe(GATE_NODES[gateId]);
+    }
+  });
+
+  it('게이트를 누르면 축제 지도에서 그 지점이 선택된다(일반 지도에는 없는 지점이다)', async () => {
+    const festival = loadBundledCampus(await bundleOf(FESTIVAL_DIR, FESTIVAL_CAMPUS_ID));
+    const base = loadBundledCampus(await bundleOf(BASE_DIR, CAMPUS_ID));
+    const guide = festivalGuide(DEMO_CONTENT.festivals[0]);
+    for (const gate of guide.gates) {
+      const target = gateDestination(gate);
+      expect(target.nodeId).toBe(GATE_NODES[gate.id as keyof typeof GATE_NODES]);
+      const plan = planIntent(festival, target);
+      expect(plan.destination.kind, gate.id).toBe('selected');
+      expect(plan.destination.kind === 'selected' && plan.destination.place.id).toBe(target.nodeId);
+      expect(planIntent(base, target).destination.kind, gate.id).toBe('search');
+    }
+  });
+
+  it('대기열을 누르면 대기열 시작 지점에서 그 게이트까지 축제 지도로 길을 찾는다', async () => {
+    const festival = loadBundledCampus(await bundleOf(FESTIVAL_DIR, FESTIVAL_CAMPUS_ID));
+    const guide = festivalGuide(DEMO_CONTENT.festivals[0]);
+    for (const flow of guide.flows.filter((item) => item.kind === 'queue')) {
+      const target = guideFlowDestination(flow);
+      expect(target.fromNodeId).toBe(QUEUE_NODES[flow.id as keyof typeof QUEUE_NODES]);
+      const plan = planIntent(festival, target);
+      expect(plan.destination.kind, flow.id).toBe('selected');
+      expect(plan.start?.id, flow.id).toBe(target.fromNodeId);
+      expect(plan.missingFlow, flow.id).toBe(false);
+      const state = computeRoute(festival, { from: { kind: 'node', nodeId: target.fromNodeId! }, to: { kind: 'node', nodeId: target.nodeId! }, mode: 'shortest' });
+      expect(state.status, flow.id).toBe('ok');
+      expect(state.route!.nodeIds[0], flow.id).toBe(target.fromNodeId);
+      expect(state.route!.nodeIds[state.route!.nodeIds.length - 1], flow.id).toBe(target.nodeId);
+      expect(state.route!.timeSec, flow.id).toBeGreaterThan(0);
+    }
   });
 });
 
