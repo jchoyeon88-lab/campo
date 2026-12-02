@@ -26,8 +26,8 @@ export function saveTargetNotice(serverMode: boolean = SERVER_MODE): string | nu
 /** What the dev-server-only features say in the server build. */
 export const PC_ONLY = '이 기능은 PC 편집기에서만 됩니다.';
 
-/** The paths the server keeps: same rule as server/campus-api.ts CAMPUS_PATH and the check in 0006. */
-export const MAP_PATH = /^(campus\.json|outdoor\.geojson|connections\.geojson|buildings\/[A-Za-z0-9]+\/(building|L-?[1-9][0-9]*)\.geojson)$/;
+/** The paths the server keeps: same rule as server/campus-api.ts CAMPUS_PATH and the check in 0006 (+ 0008 for the 축제 오버레이). */
+export const MAP_PATH = /^(festival-overlay\.json|campus\.json|outdoor\.geojson|connections\.geojson|buildings\/[A-Za-z0-9]+\/(building|L-?[1-9][0-9]*)\.geojson)$/;
 
 const PAGE = 500;
 

@@ -40,6 +40,8 @@ export interface Session {
   issues: readonly LoadIssue[];
   /** overrides.json, observations/*.jsonl, calibration.json: checks and routes read them. overrides.json is rewritten by pendingOverrides, observations/editor.jsonl by pendingObservationsText. */
   extras: LoadedFile[];
+  /** 축제 오버레이(festival-overlay.json) 파일의 원문. 지도 데이터가 아니라 표시 전용 자료라 편집 엔진에 넣지 않는다. 없으면 null. */
+  festival: LoadedFile | null;
   /** Measurements typed in since the last save. They are written to OBSERVATION_FILE with the next save (not part of the edit history). */
   pendingObservations: Observation[];
 }
@@ -63,6 +65,9 @@ function isMeta(value: unknown): value is Omit<CampusMeta, 'schema_version'> {
 
 const EXTRA_FILE = /^(overrides\.json|calibration\.json|observations\/.+\.jsonl)$/;
 
+/** 축제 오버레이 파일 경로(모델/festival.ts FESTIVAL_OVERLAY_FILE와 같은 값). session이 원문을 들고 있다. */
+const FESTIVAL_OVERLAY_FILE = 'festival-overlay.json';
+
 /** Files as the dev server sends them -> a session. `seed` fixes the new-id generator (tests). */
 export function createSession(campusId: string, files: readonly LoadedFile[], seed = (Math.random() * 2 ** 32) >>> 0): Session {
   const loaded = parseCampus(files);
@@ -77,6 +82,7 @@ export function createSession(campusId: string, files: readonly LoadedFile[], se
     passthrough: leftOut(loaded, issues),
     issues,
     extras: files.filter((f) => EXTRA_FILE.test(f.path)),
+    festival: files.find((f) => f.path === FESTIVAL_OVERLAY_FILE) ?? null,
     pendingObservations: [],
   };
 }

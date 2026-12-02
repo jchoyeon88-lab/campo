@@ -822,3 +822,87 @@ button.check-item:hover { background: var(--chrome); }
 .photo-actions button.danger { color: var(--danger); }
 .photo-actions button.danger:hover:not(:disabled) { border-color: var(--danger); background: #fdecea; }
 .photo-actions button:disabled { opacity: 0.45; cursor: not-allowed; }
+
+/* 축제 오버레이(토글·편집 카드·사진 초안). 기본은 꺼져 있고, 켜면 지도 위에 게이트·대기열 줄·부스 블록이 보인다. */
+.festival-toggle {
+  position: relative; height: 28px; padding: 0 10px; border: 1px solid var(--rule); border-radius: 6px;
+  background: var(--surface); color: var(--ink); font: inherit; font-size: var(--text-s); font-weight: 700; cursor: pointer; white-space: nowrap;
+}
+.festival-toggle:hover { border-color: var(--ink); }
+.festival-toggle[aria-pressed="true"] { background: #7c2d12; border-color: #7c2d12; color: #fff; }
+.festival-toggle:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.festival-dot { display: inline-block; width: 7px; height: 7px; margin-left: 5px; border-radius: 50%; background: #facc15; vertical-align: middle; }
+
+.festival-panel {
+  position: absolute; top: 10px; right: 10px; z-index: 3; width: min(340px, calc(100% - 20px)); max-height: calc(100% - 20px); overflow: auto;
+  display: flex; flex-direction: column; gap: 8px; padding: 14px; border: 1px solid var(--rule); border-radius: 12px;
+  background: var(--surface); box-shadow: 0 6px 24px rgb(30 41 51 / 0.22);
+}
+.festival-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.festival-head h2 { margin: 0; font-size: var(--text-l); line-height: 1.3; }
+.festival-sub { margin: 2px 0 0; color: var(--muted); font-size: var(--text-s); }
+.festival-close { width: 28px; height: 28px; flex: none; border: 0; border-radius: 50%; background: var(--chrome); color: var(--muted); cursor: pointer; }
+.festival-close:hover { color: var(--ink); }
+.festival-summary { margin: 0; font-weight: 700; font-size: var(--text-s); line-height: 1.45; }
+.festival-state { margin: 0; color: var(--muted); font-size: var(--text-s); }
+.festival-state b { color: var(--danger); }
+.festival-hint { margin: 0; color: var(--muted); font-size: var(--text-s); line-height: 1.45; }
+.festival-error, .festival-warn {
+  margin: 0; padding: 8px 10px; border-radius: 8px; background: #fdecea; color: var(--danger); font-size: var(--text-s); font-weight: 600;
+}
+.festival-error ul, .festival-warn ul, .festival-notes { margin: 4px 0 0; padding-left: 18px; }
+.festival-warn { background: #fff7e6; color: #8a5300; }
+.festival-warn button { margin-top: 6px; }
+.festival-notes { color: #8a5300; font-size: var(--text-s); }
+.festival-error-text { margin: 0; color: var(--danger); font-weight: 700; font-size: var(--text-s); }
+.festival-warn-text { margin: 0; padding: 6px 10px; border-radius: 8px; background: #fff7e6; color: #8a5300; font-size: var(--text-s); font-weight: 700; }
+.festival-empty { display: flex; flex-direction: column; gap: 8px; font-size: var(--text-s); }
+.festival-empty p { margin: 0; }
+.festival-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.festival-actions button, .festival-editor button, .festival-anchors button {
+  height: 28px; padding: 0 10px; border: 1px solid var(--rule); border-radius: 6px; background: var(--surface); color: var(--ink);
+  font: inherit; font-size: var(--text-s); font-weight: 700; cursor: pointer;
+}
+.festival-actions button:hover:not(:disabled), .festival-editor button:hover:not(:disabled), .festival-anchors button:hover:not(:disabled) { border-color: var(--ink); }
+.festival-actions button.on, .festival-anchors button.on { background: var(--ink); border-color: var(--ink); color: #fff; }
+.festival-actions button:disabled { opacity: 0.45; cursor: not-allowed; }
+.festival-primary { background: var(--ink) !important; border-color: var(--ink) !important; color: #fff !important; }
+.festival-editor button.danger { color: var(--danger); }
+.festival-editor button.danger:hover { border-color: var(--danger); background: #fdecea; }
+.festival-section { border-top: 1px solid var(--rule); padding-top: 6px; }
+.festival-section > summary { cursor: pointer; font-weight: 700; font-size: var(--text-s); }
+.festival-list { display: flex; flex-direction: column; gap: 2px; margin: 6px 0 0; padding: 0; list-style: none; }
+.festival-list .row {
+  width: 100%; display: flex; align-items: center; gap: 6px; padding: 5px 6px; border: 1px solid transparent; border-radius: 6px;
+  background: none; color: var(--ink); font: inherit; font-size: var(--text-s); font-weight: 600; text-align: left; cursor: pointer;
+}
+.festival-list .row:hover { background: var(--chrome); }
+.festival-list .row.on { border-color: var(--ink); background: var(--chrome); }
+.festival-list .row-sub { margin-left: auto; color: var(--muted); font-size: 11px; font-weight: 500; }
+.festival-list .empty { padding: 4px 6px; color: var(--muted); font-size: var(--text-s); }
+.swatch { width: 12px; height: 12px; flex: none; border-radius: 3px; border: 1px solid rgb(30 41 51 / 0.25); }
+.festival-editor { display: flex; flex-direction: column; gap: 6px; padding-top: 8px; border-top: 1px solid var(--rule); }
+.festival-editor h3 { margin: 0; font-size: var(--text-s); }
+.festival-field { display: flex; align-items: center; gap: 8px; font-size: var(--text-s); font-weight: 600; }
+.festival-field input[type="text"], .festival-field input:not([type]), .festival-field select { flex: 1; min-width: 0; height: 26px; }
+.festival-field input[type="color"] { width: 40px; height: 26px; padding: 0; border: 1px solid var(--rule); border-radius: 4px; background: none; }
+.festival-field input[type="checkbox"] { width: auto; }
+.festival-segments { display: flex; flex-wrap: wrap; gap: 4px; }
+.festival-segments .seg { height: 24px; padding: 0 8px; border: 1px solid var(--rule); border-radius: 12px; background: var(--surface); font: inherit; font-size: 11px; cursor: pointer; }
+.festival-segments .seg.on { background: var(--ink); border-color: var(--ink); color: #fff; }
+.festival-move { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
+
+.festival-photo-card {
+  position: absolute; top: 10px; left: 10px; z-index: 4; width: min(540px, calc(100% - 370px)); max-height: calc(100% - 20px); overflow: auto;
+  display: flex; flex-direction: column; gap: 8px; padding: 14px; border: 1px solid var(--rule); border-radius: 12px;
+  background: var(--surface); box-shadow: 0 8px 28px rgb(30 41 51 / 0.26);
+}
+@media (max-width: 900px) { .festival-photo-card { width: calc(100% - 20px); } }
+.festival-steps { margin: 0; padding-left: 20px; color: var(--muted); font-size: var(--text-s); line-height: 1.5; }
+.festival-canvas { display: block; width: 100%; height: auto; border: 1px solid var(--rule); border-radius: 8px; background: #f1f5f9; cursor: crosshair; }
+.festival-anchors { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.festival-anchors li { display: flex; align-items: center; gap: 6px; font-size: var(--text-s); font-variant-numeric: tabular-nums; }
+.festival-anchors .dot { width: 10px; height: 10px; flex: none; border-radius: 50%; background: #ef4444; }
+.festival-anchors .dot.ok { background: #22c55e; }
+.festival-anchors input[type="color"] { width: 34px; height: 26px; padding: 0; border: 1px solid var(--rule); border-radius: 4px; }
+.festival-anchors input:not([type]), .festival-anchors select { flex: 1; min-width: 0; height: 26px; }
