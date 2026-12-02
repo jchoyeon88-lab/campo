@@ -86,7 +86,10 @@ export function MapScreen({ active = true, photoCatalog = EMPTY_PHOTO_CATALOG, p
   const [festivalRoute, setFestivalRoute] = useState(false);
   const data = demo === 'none' && festivalRoute ? festivalCampus : base;
   // 서버 지도: 앱이 포그라운드로 돌아오면 10분 지난 것만 다시 받고, 시트의 "지도 새로고침"은 바로 다시 받는다.
-  const mapRefreshing = useCampusRefreshing() || useFestivalCampusRefreshing();
+  // 두 Hook은 무조건 먼저 부른다. `a() || b()`로 쓰면 앞이 true일 때 뒤 Hook이 불리지 않아 Hook 순서가 바뀐다.
+  const baseRefreshing = useCampusRefreshing();
+  const festivalRefreshing = useFestivalCampusRefreshing();
+  const mapRefreshing = baseRefreshing || festivalRefreshing;
   useCampusAutoRefresh(demo === 'none');
   const [view, setView] = useState<'home' | 'plan'>('home');
   const [from, setFrom] = useState<CampusPlace | null>(null);

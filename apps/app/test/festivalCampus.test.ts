@@ -190,6 +190,14 @@ describe('어느 지도를 쓰는가', () => {
 });
 
 describe('앱 연결', () => {
+  it('지도 화면은 새로고침 Hook 두 개를 무조건 부른다(Hook 순서가 바뀌지 않게)', () => {
+    // `useCampusRefreshing() || useFestivalCampusRefreshing()`은 앞이 true면 뒤 Hook을 부르지 않는다.
+    expect(SCREEN).not.toContain('useCampusRefreshing() || useFestivalCampusRefreshing()');
+    expect(SCREEN).toContain('const baseRefreshing = useCampusRefreshing();');
+    expect(SCREEN).toContain('const festivalRefreshing = useFestivalCampusRefreshing();');
+    expect(SCREEN).toContain('baseRefreshing || festivalRefreshing');
+  });
+
   it('부스 지도와 지도 화면이 축제 전용 지도 훅을 쓴다', () => {
     expect(BOOTH_MAP).toContain('useFestivalCampus()');
     expect(BOOTH_MAP).toContain('stallPlaces(campus, stalls)');
