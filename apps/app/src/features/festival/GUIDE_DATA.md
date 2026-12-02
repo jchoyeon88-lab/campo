@@ -13,4 +13,5 @@
 
 - `guide`의 잘못된 부분은 `guide.ts`의 `festivalGuide()`가 버립니다(전체 탭은 계속 표시).
 - 동선·게이트에 `nodeId`/`fromNodeId`가 있으면 지도 경로로, 없으면 `placeLabel`/`nearBy` 건물 이름 검색으로 이어집니다. 좌표를 지어내지 않습니다.
-- 예시 데이터(`content/mock.ts`)는 2026 애국한양응원제 '오름' 공식 안내 이미지에 있는 내용만 옮겼습니다.
+- 대기열(`kind: 'queue'`)은 `fromNodeId`(대기열 시작 지점)에서 `nodeId`(도착하는 게이트)까지 걷는 길로 안내합니다. 안내 문구에도 적혀 있듯 이 길은 보행길이고 실제 대기열이 늘어선 모양은 아닙니다.
+- 예시 데이터(`content/mock.ts`)는 2026 애국한양응원제 '오름' 공식 안내 이미지에 있는 내용만 옮겼습니다. 게이트·대기열의 `nodeId`는 축제 전용 지도(`data/campuses/hanyang-seoul-festival`)에 사용자가 등록한 지점입니다.
