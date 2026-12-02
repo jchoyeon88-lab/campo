@@ -16,14 +16,14 @@ const CAMPUS = '{"id":"hanyang-seoul","name":"한양대학교 서울캠퍼스"}'
 const FC = '{"type":"FeatureCollection","features":[]}';
 const pick = (relativePath: string, text: string): PickedFile => ({ relativePath, size: text.length, read: async () => text });
 
-describe('MAP_PATH (same rule as the editor and 0006)', () => {
-  it('takes campus files and floors L1, L12, L-1', () => {
-    for (const p of ['campus.json', 'outdoor.geojson', 'connections.geojson', 'buildings/OSMw187181264/building.geojson', 'buildings/A1/L1.geojson', 'buildings/A1/L12.geojson', 'buildings/A1/L-1.geojson']) {
+describe('MAP_PATH (same rule as the editor and 0006 + 0008)', () => {
+  it('takes campus files, floors L1, L12, L-1, and the festival overlay', () => {
+    for (const p of ['campus.json', 'outdoor.geojson', 'connections.geojson', 'buildings/OSMw187181264/building.geojson', 'buildings/A1/L1.geojson', 'buildings/A1/L12.geojson', 'buildings/A1/L-1.geojson', 'festival-overlay.json']) {
       expect(MAP_PATH.test(p), p).toBe(true);
     }
   });
   it('leaves out the rest', () => {
-    for (const p of ['overrides.json', 'observations/editor.jsonl', 'buildings/A1/L0.geojson', 'buildings/A-1/L1.geojson', 'buildings/A1/L-0.geojson', 'derived/elevation.json', '.DS_Store', 'buildings/A1/sub/L1.geojson']) {
+    for (const p of ['overrides.json', 'observations/editor.jsonl', 'buildings/A1/L0.geojson', 'buildings/A-1/L1.geojson', 'buildings/A1/L-0.geojson', 'derived/elevation.json', '.DS_Store', 'buildings/A1/sub/L1.geojson', 'festival-overlay.json.bak', 'data/festival-overlay.json']) {
       expect(MAP_PATH.test(p), p).toBe(false);
     }
   });
@@ -49,13 +49,14 @@ describe('scanFolder', () => {
       pick('campuses/hanyang-seoul/campus.json', CAMPUS),
       pick('campuses/hanyang-seoul/outdoor.geojson', FC),
       pick('campuses/hanyang-seoul/buildings/A1/L1.geojson', FC),
+      pick('campuses/hanyang-seoul/festival-overlay.json', '{"format":"campo-festival-overlay/1"}'),
       pick('campuses/hanyang-seoul/overrides.json', '{}'),
       pick('campuses/hanyang-seoul/buildings/A1/L2.geojson', '{"type": '),
       pick('campuses/README.md', '# x'),
     ]);
     if ('error' in scan) throw new Error(scan.error);
     expect(scan.root).toBe('campuses/hanyang-seoul');
-    expect(scan.files.map((f) => f.path)).toEqual(['buildings/A1/L1.geojson', 'campus.json', 'outdoor.geojson']);
+    expect(scan.files.map((f) => f.path)).toEqual(['buildings/A1/L1.geojson', 'campus.json', 'festival-overlay.json', 'outdoor.geojson']);
     expect(scan.skipped).toEqual([
       { path: 'buildings/A1/L2.geojson', reason: 'JSON 형식 오류(올리지 않음)' },
       { path: 'overrides.json', reason: '지도 파일이 아님(올리지 않음)' },

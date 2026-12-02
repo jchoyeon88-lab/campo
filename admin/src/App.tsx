@@ -15,6 +15,12 @@ type Tab = 'essay' | 'festival' | 'events' | 'map';
 type Role = 'checking' | 'admin' | 'not-admin';
 /** 매핑 tab: the editor (full width) or the file upload/download screen. */
 type MapView = 'edit' | 'files';
+/** 매핑 탭이 다루는 캠퍼스: 일반 지도와 축제 지도(+축제 오버레이). */
+const CAMPUSES = [
+  { id: 'hanyang-seoul', label: '한양대 서울' },
+  { id: 'hanyang-seoul-festival', label: '한양대 서울 · 축제' },
+] as const;
+type MapCampus = (typeof CAMPUSES)[number]['id'];
 
 export default function App() {
   const [session, setSession] = useState<Session | null>(null);
@@ -27,6 +33,7 @@ export default function App() {
   /** The editor frame stays mounted once opened, so switching tabs never throws away unsaved map edits. */
   const [mapOpened, setMapOpened] = useState(false);
   const [mapReload, setMapReload] = useState(0);
+  const [mapCampus, setMapCampus] = useState<MapCampus>('hanyang-seoul');
   const openForms = useRef(new Set<string>());
   const tracker = useMemo<EditingTracker>(
     () => ({ report: (id, open) => (open ? openForms.current.add(id) : openForms.current.delete(id)) }),
@@ -106,6 +113,23 @@ export default function App() {
         <div className="subnav">
           <button className={mapView === 'edit' ? 'sub active' : 'sub'} onClick={() => setMapView('edit')}>지도 편집</button>
           <button className={mapView === 'files' ? 'sub active' : 'sub'} onClick={() => setMapView('files')}>파일 올리기·내려받기</button>
+          <label className="campus-pick" title="일반 지도와 축제 지도는 파일이 따로 있습니다.">
+            캠퍼스
+            <select
+              value={mapCampus}
+              onChange={(e) => {
+                const next = e.target.value as MapCampus;
+                if (next === mapCampus) return;
+                if (mapOpened && !window.confirm('다른 캠퍼스로 바꾸면 편집 화면이 새로 열립니다. 저장하지 않은 편집이 있으면 먼저 저장해 주세요. 바꿀까요?')) {
+                  e.target.value = mapCampus;
+                  return;
+                }
+                setMapCampus(next);
+              }}
+            >
+              {CAMPUSES.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
+            </select>
+          </label>
           {mapView === 'edit' && (
             <button className="sub reload" title="서버 지도를 다시 불러옵니다. 저장하지 않은 편집이 있으면 편집기가 먼저 묻습니다." onClick={() => setMapReload((n) => n + 1)}>
               편집 화면 다시 불러오기
@@ -113,7 +137,7 @@ export default function App() {
           )}
         </div>
       )}
-      {mapOpened && <MapEditorFrame visible={mapEditing} reload={mapReload} />}
+      {mapOpened && <MapEditorFrame visible={mapEditing} campus={mapCampus} reload={mapReload} />}
       <EditingContext.Provider value={tracker}>
         <main key={`${tab}-${resetCount}`} hidden={mapEditing}>
           {tab !== 'map' && (
@@ -130,8 +154,8 @@ export default function App() {
           {tab === 'events' && <ResourcePanel config={schoolEvents} />}
           {tab === 'map' && mapView === 'files' && (
             <>
-              <p className="hint">캠퍼스 지도(campus.json·*.geojson)는 서버에 있고, 앱은 실행할 때 서버 지도를 받습니다.</p>
-              <MapFilesPanel />
+              <p className="hint">캠퍼스 지도(campus.json·*.geojson)와 축제 오버레이(festival-overlay.json)는 서버에 있고, 앱은 실행할 때 서버 지도를 받습니다.</p>
+              <MapFilesPanel campusId={mapCampus} />
             </>
           )}
         </main>
