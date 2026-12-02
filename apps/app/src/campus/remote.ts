@@ -76,3 +76,13 @@ export function campusDataWithFallback(remote: RemoteCampus | null, bundled: Bun
   const data = resolveCampusData(bundled);
   return remote?.message ? { ...data, issues: [remote.message, ...data.issues] } : data;
 }
+
+/**
+ * 축제 전용 지도용 폴백: 서버에 축제 지도가 아직 없는 것은 정상(앱 번들을 씀)이라 "서버 지도를 받지 못했다" 안내를 달지 않는다.
+ * 서버에 축제 지도가 있는데 읽지 못한 경우의 안내(unreadable)는 그대로 둔다.
+ */
+export function festivalCampusDataWithFallback(remote: RemoteCampus | null, bundled: BundledCampus): CampusData {
+  const data = campusDataWithFallback(remote, bundled);
+  const issues = data.issues.filter((line) => line !== NOTICE.failed && line !== NOTICE.noConnection);
+  return issues.length === data.issues.length ? data : { ...data, issues };
+}

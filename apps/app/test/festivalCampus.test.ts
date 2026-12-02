@@ -5,7 +5,7 @@ import { readdir, readFile } from 'node:fs/promises';
 import { join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it, vi } from 'vitest';
-import { CAMPUS_ID, FESTIVAL_CAMPUS_ID, createCampusMapReader, type CampusMapReader } from '../src/campus/remote.ts';
+import { CAMPUS_ID, FESTIVAL_CAMPUS_ID, NOTICE, createCampusMapReader, festivalCampusDataWithFallback, type CampusMapReader } from '../src/campus/remote.ts';
 import { campusIdOf, campusScopeOf } from '../src/campus/scope.ts';
 import { loadBundledCampus } from '../src/campus/loadBundledCampus.ts';
 import { connectionFromValues } from '../src/features/content/connection.ts';
@@ -125,6 +125,19 @@ describe('앱 연결', () => {
     // 일반 지도 훅은 그대로 hanyang-seoul을 쓴다.
     expect(BUNDLE_HOOK).toContain('createCampusBundleStore(CAMPUS_ID, () => APP_CONNECTION.readCampus)');
     expect(source('../src/hooks/useCampusData.ts')).toContain('bundledCampus');
+  });
+
+  it('축제 지도는 서버에 없어도 안내하지 않고, 서버 지도가 깨졌으면 알린다', async () => {
+    const bundled = loadBundledCampus(bundleFrom({ ...META, id: FESTIVAL_CAMPUS_ID }, [nodeFeature('n_out_0001', 127.045, 37.557)]));
+    // 서버에 축제 지도가 아직 없음(빈 답): 앱 번들로 정상 동작, "받지 못했다"는 안내 없음.
+    const missing = festivalCampusDataWithFallback({ bundle: null, source: 'bundled', message: NOTICE.failed }, bundleFrom({ ...META, id: FESTIVAL_CAMPUS_ID }, [nodeFeature('n_out_0001', 127.045, 37.557)]));
+    expect(missing.status).toBe('ready');
+    expect(missing.issues).not.toContain(NOTICE.failed);
+    expect(missing.counts).toEqual(bundled.counts);
+    expect(festivalCampusDataWithFallback({ bundle: null, source: 'bundled', message: NOTICE.noConnection }, bundleFrom(META, [])).issues).not.toContain(NOTICE.noConnection);
+    // 서버에 축제 지도가 있는데 읽을 수 없음: 그 사실은 알린다.
+    const broken = festivalCampusDataWithFallback({ bundle: { campus: FESTIVAL_CAMPUS_ID, files: [{ path: 'campus.json', text: '{"id": ' }] }, source: 'server', message: null }, bundleFrom({ ...META, id: FESTIVAL_CAMPUS_ID }, [nodeFeature('n_out_0001', 127.045, 37.557)]));
+    expect(broken.issues[0]).toBe(NOTICE.unreadable);
   });
 
   it('서버 축제 지도는 campus_id = hanyang-seoul-festival로 읽는다', async () => {
