@@ -6,7 +6,6 @@ import { useEffect, useMemo, useState } from 'react';
 import type { FestivalOverlay, Position } from '@campo/core';
 import type { Session } from '../model/session.ts';
 import {
-  addBoothAt,
   addBoothFromRectangle,
   addGate,
   festivalCanonical,
@@ -80,8 +79,6 @@ export interface FestivalManager {
   updateBooth: (boothId: string, patch: BoothPatch) => void;
   /** 지도에서 사각형의 두 모서리를 찍어 새 부스를 만든다. */
   addBoothRectangle: (a: Position, b: Position) => void;
-  /** 지도 가운데에 3 m 정사각형 부스를 만든다. */
-  addBoothNear: (center: Position) => void;
   moveSelectedBooth: (eastM: number, northM: number) => void;
   /** 지도에서 고른 부스를 끌어 옮겼다(경도·위도 차). */
   moveSelectedBy: (dLng: number, dLat: number) => void;
@@ -251,13 +248,6 @@ export function useFestival(
     addBoothRectangle: (a, b) => {
       if (!overlay) return;
       const edit = addBoothFromRectangle(overlay, a, b);
-      if (run(edit, '부스를 더했습니다. 이름·종류를 정해 주세요.') && edit.ok) {
-        setSelection({ kind: 'booth', id: edit.overlay.booths[edit.overlay.booths.length - 1]!.id });
-      }
-    },
-    addBoothNear: (center) => {
-      if (!overlay) return;
-      const edit = addBoothAt(overlay, center, 3);
       if (run(edit, '부스를 더했습니다. 이름·종류를 정해 주세요.') && edit.ok) {
         setSelection({ kind: 'booth', id: edit.overlay.booths[edit.overlay.booths.length - 1]!.id });
       }

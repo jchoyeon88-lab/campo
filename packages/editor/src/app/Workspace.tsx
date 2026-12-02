@@ -1294,7 +1294,6 @@ export function Workspace({ session }: { session: Session }) {
           <FestivalPanel
             manager={festival}
             campusName={session.meta.name}
-            center={session.meta.center}
             onClose={festival.toggle}
             onOpenPhoto={() => setFestivalPhoto((open) => !open)}
             boothDraw={boothDraw}

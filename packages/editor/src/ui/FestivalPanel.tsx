@@ -17,8 +17,6 @@ const CATEGORY_LABEL: Record<BoothCategory, string> = {
 interface Props {
   manager: FestivalManager;
   campusName: string;
-  /** 지도 가운데(부스를 그 자리에 놓을 때 쓴다). */
-  center: Position;
   onClose: () => void;
   onOpenPhoto: () => void;
   /** 지도에서 사각형 두 모서리를 찍는 중인가. */
@@ -30,7 +28,7 @@ interface Props {
   photoOpen: boolean;
 }
 
-export function FestivalPanel({ manager, campusName, center, onClose, onOpenPhoto, boothDraw, onBoothDraw, gatePick, onGatePick, photoOpen }: Props) {
+export function FestivalPanel({ manager, campusName, onClose, onOpenPhoto, boothDraw, onBoothDraw, gatePick, onGatePick, photoOpen }: Props) {
   const { overlay, selection } = manager;
   return (
     <aside className="festival-panel" aria-label="축제 오버레이 편집">
@@ -106,7 +104,6 @@ export function FestivalPanel({ manager, campusName, center, onClose, onOpenPhot
             >
               {boothDraw ? '부스 두 모서리 누르는 중…' : '부스 추가(지도)'}
             </button>
-            <button type="button" onClick={() => manager.addBoothNear(center)} title="지도 가운데에 3 m 정사각형 부스를 놓습니다.">부스 추가(가운데)</button>
           </div>
           {(boothDraw || gatePick) && (
             <p className="festival-hint">
