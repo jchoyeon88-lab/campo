@@ -9,6 +9,11 @@ import type { CampusData } from '../contracts.ts';
 
 /** 팀이 매핑하는 캠퍼스(편집기·관리자 웹의 기본값과 같음). */
 export const CAMPUS_ID = 'hanyang-seoul';
+/**
+ * 축제 탭 전용 지도. 축제 기간(2~3일)에만 쓰는 게이트·부스·동선 노드를 기본 지도에서 복사한 이 지도 위에 따로 찍는다.
+ * 일반 지도·길찾기 탭은 CAMPUS_ID(hanyang-seoul)를 그대로 쓰고, 축제 부스 지도와 축제에서 시작한 길찾기만 이 지도를 쓴다.
+ */
+export const FESTIVAL_CAMPUS_ID = 'hanyang-seoul-festival';
 
 /** 서버가 두는 경로: 편집기 개발 서버(CAMPUS_PATH)·0006의 check와 같은 규칙. */
 const MAP_PATH = /^(campus\.json|outdoor\.geojson|connections\.geojson|buildings\/[A-Za-z0-9]+\/(building|L-?[1-9][0-9]*)\.geojson)$/;

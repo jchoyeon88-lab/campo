@@ -7,8 +7,10 @@ import { EMPTY_PHOTO_CATALOG } from '../../contracts.ts';
 import { routeAlongPhotos } from '../../photos/routeAlongPhotos.ts';
 import { combineRoundTrip, photoSpots as spotsOf, pinTapAction, placeLookup, roadviewFrames, spotFrame, stepMarkerGroups, type MarkerGroup, type PhotoSpot, type RoadviewFrame } from '../../photos/roadviewModel.ts';
 import { headingLabel } from '../../photos/demoPhotoArt.ts';
-import { useCampusRefreshing } from '../../hooks/useCampusBundle.ts';
+import { useCampusRefreshing, useFestivalCampusRefreshing } from '../../hooks/useCampusBundle.ts';
 import { useCampusData } from '../../hooks/useCampusData.ts';
+import { useFestivalCampus } from '../../hooks/useFestivalCampus.ts';
+import { campusScopeOf } from '../../campus/scope.ts';
 import { useCampusAutoRefresh } from './useCampusAutoRefresh.ts';
 import { useCampusRoute } from '../../hooks/useCampusRoute.ts';
 import { useGpsMatcher } from '../../hooks/useGpsMatcher.ts';
@@ -76,9 +78,15 @@ export function MapScreen({ active = true, photoCatalog = EMPTY_PHOTO_CATALOG, p
   const intentState = useAppSelector((s) => s.intent);
   const favorites = useAppSelector((s) => s.favorites);
   const [demo, setDemo] = useState<DemoData>('none');
-  const data = useCampusData(demo === 'none' ? undefined : DEMO_BUNDLE[demo]);
+  // 일반 지도(hanyang-seoul)는 지도·길찾기 탭이 늘 쓰는 지도고, 축제 전용 지도(hanyang-seoul-festival)는
+  // 축제 탭에서 시작한 길찾기를 보는 동안만 `data`가 되어 지도·경로·장소가 그 지도 기준으로 그려진다.
+  const base = useCampusData(demo === 'none' ? undefined : DEMO_BUNDLE[demo]);
+  const festivalCampus = useFestivalCampus();
+  /** 지금 보는 경로가 축제 탭에서 시작한 것인가(그때만 축제 전용 지도를 쓴다). 경로를 닫거나 지도에서 출발·도착을 고르면 끈다. */
+  const [festivalRoute, setFestivalRoute] = useState(false);
+  const data = demo === 'none' && festivalRoute ? festivalCampus : base;
   // 서버 지도: 앱이 포그라운드로 돌아오면 10분 지난 것만 다시 받고, 시트의 "지도 새로고침"은 바로 다시 받는다.
-  const mapRefreshing = useCampusRefreshing();
+  const mapRefreshing = useCampusRefreshing() || useFestivalCampusRefreshing();
   useCampusAutoRefresh(demo === 'none');
   const [view, setView] = useState<'home' | 'plan'>('home');
   const [from, setFrom] = useState<CampusPlace | null>(null);
@@ -219,7 +227,7 @@ export function MapScreen({ active = true, photoCatalog = EMPTY_PHOTO_CATALOG, p
     else if (floorPicker !== null) setFloorPicker(null);
     else if (mapPick !== null) setMapPick(null);
     else if (nav !== null) stopNav();
-    else if (request !== null) { setRequest(null); }
+    else if (request !== null) { setRequest(null); setFestivalRoute(false); }
     else if (view === 'plan') closePlan();
     else clearSelection();
   }, [roadview, navSummary, pressPin, preview, search, devOpen, floorPicker, mapPick, nav, request, view, selectQuery]);
@@ -230,7 +238,7 @@ export function MapScreen({ active = true, photoCatalog = EMPTY_PHOTO_CATALOG, p
   /** A tap outside the open building's outline (unknown outline: not outside). */
   const outsideIndoor = (point: RoutePoint) => indoorOutline !== null && !insideOutline(point, indoorOutline);
   useEffect(() => () => { gpsGeneration.current++; }, []);
-  useEffect(() => { setMode(defaultMode); setRequest(null); }, [defaultMode]);
+  useEffect(() => { setMode(defaultMode); setRequest(null); setFestivalRoute(false); }, [defaultMode]);
   // 다른 탭으로 가면 GPS를 끈다(센서는 active일 때만 켜진다). 안내 카드는 그대로 두어 돌아오면 이어서 본다.
   useEffect(() => { if (!active) { gpsGeneration.current++; setGpsBusy(false); } }, [active]);
   useEffect(() => { if (!route) dispatch({ type: 'clearEstimate' }); }, [route, dispatch]);
@@ -253,7 +261,12 @@ export function MapScreen({ active = true, photoCatalog = EMPTY_PHOTO_CATALOG, p
     setFloorPicker(null); setBuildingList(false); setSearchBuilding(null);
     setView('plan');
     const target = intent.destination;
-    const { destination: resolved, start, missingFlow } = planIntent(data.runtime, target);
+    // 축제 탭에서 시작한 부스·게이트·동선은 축제 전용 지도(hanyang-seoul-festival)의 지점이다.
+    // 다른 탭(논술·학교행사·지도)의 목적지는 그대로 일반 지도(hanyang-seoul)에서 찾는다.
+    const scope = campusScopeOf(target);
+    setFestivalRoute(scope === 'festival');
+    const runtime = scope === 'festival' ? festivalCampus.runtime ?? base.runtime : base.runtime;
+    const { destination: resolved, start, missingFlow } = planIntent(runtime, target);
     if (resolved.kind === 'selected' && !missingFlow) {
       setTo(resolved.place);
       if (start) setFrom(start);
@@ -267,7 +280,7 @@ export function MapScreen({ active = true, photoCatalog = EMPTY_PHOTO_CATALOG, p
       setMessage(resolved.kind === 'search' ? resolved.message : '입장·퇴장 지점 연결이 아직 없습니다. 실제 출발지와 목적지를 직접 선택해 주세요.');
     }
     dispatch({ type: 'consumed', sequence: intent.sequence });
-  }, [intentState, data.runtime, demo, dispatch]);
+  }, [intentState, base.runtime, festivalCampus.runtime, demo, dispatch]);
 
   function clearGps() { gpsGeneration.current++; setGpsBusy(false); setMessage(null); }
   function focusOn(point: RoutePoint) { setFocus({ lat: point.lat, lng: point.lng, key: ++focusKey.current }); }
@@ -278,6 +291,9 @@ export function MapScreen({ active = true, photoCatalog = EMPTY_PHOTO_CATALOG, p
   }
   function choose(place: CampusPlace, target: Field) {
     clearGps(); setRestroom(null); setPressPin(null);
+    // 도착지를 지도 화면에서 새로 고르면 일반 지도(hanyang-seoul)의 지점이다(축제 전용 지도에서 벗어난다).
+    // 출발지만 바꿀 때는 축제 목적지를 그대로 두고 축제 전용 지도에서 간다.
+    if (target === 'to') setFestivalRoute(false);
     const start = target === 'from' ? place : from;
     const end = target === 'to' ? place : to;
     setFrom(start); setTo(end);
@@ -328,7 +344,7 @@ export function MapScreen({ active = true, photoCatalog = EMPTY_PHOTO_CATALOG, p
     setBuildingId(null); setLevel(null);
     setMessage((old) => (old === INDOOR_OUTSIDE_HINT ? null : old));
   }
-  function closePlan() { clearGps(); setNav(null); setFrom(null); setTo(null); setRequest(null); setMapPick(null); setFlow(null); setRestroom(null); setRestroomGender('any'); setRoundTrip(false); setView('home'); }
+  function closePlan() { clearGps(); setNav(null); setFrom(null); setTo(null); setRequest(null); setFestivalRoute(false); setMapPick(null); setFlow(null); setRestroom(null); setRestroomGender('any'); setRoundTrip(false); setView('home'); }
   function swap() {
     clearGps(); setNav(null); setFrom(to); setTo(from); setRequest(null); setMapPick(null); setFlow(null); setRestroom(null);
     findRoute(to, from);
@@ -349,10 +365,12 @@ export function MapScreen({ active = true, photoCatalog = EMPTY_PHOTO_CATALOG, p
    */
   function findRestroom(start: CampusPlace, wheelchair: boolean, gender: RestroomWanted) {
     clearGps(); setNav(null); setSearch(null); setMapPick(null); setFlow(null); setSelected(null); setSelectQuery(null); setSearchBuilding(null); setView('plan');
+    // 화장실 찾기는 항상 일반 지도(hanyang-seoul) 기준이다.
+    setFestivalRoute(false);
     setFrom(start); setRestroom({ start, wheelchair, gender }); setRestroomGender(gender);
-    const found = nearestRestroom(data.runtime, endpointFor(start), wheelchair, mode, gender);
+    const found = nearestRestroom(base.runtime, endpointFor(start), wheelchair, mode, gender);
     if (!found.found) { setTo(null); setRequest(null); setMessage(found.message); return; }
-    const target = data.places.find((p) => p.id === found.nodeId) ?? null;
+    const target = base.places.find((p) => p.id === found.nodeId) ?? null;
     setTo(target ?? { id: found.nodeId, name: '화장실', nodeType: 'restroom', buildingId: null, level: null, lat: start.lat, lng: start.lng });
     setMode(found.request.mode ?? mode);
     setRequest(found.request); setRouteEpoch((n) => n + 1);
@@ -403,7 +421,7 @@ export function MapScreen({ active = true, photoCatalog = EMPTY_PHOTO_CATALOG, p
     if (group) showStepGroup({ ...group, entries: group.entries.filter((e) => e.index === index) });
   }
   function switchData(next: DemoData) {
-    clearGps(); setNav(null); setDemo(next); setFrom(null); setTo(null); setRequest(null); setQuery(''); setSearch(null); setMapPick(null); setBuildingId(null); setLevel(null); setFlow(null);
+    clearGps(); setNav(null); setDemo(next); setFrom(null); setTo(null); setRequest(null); setFestivalRoute(false); setQuery(''); setSearch(null); setMapPick(null); setBuildingId(null); setLevel(null); setFlow(null);
     setRestroom(null); setRestroomGender('any'); setRoundTrip(false); setPreview(null); setRoadview(null);
     setSelected(null); setSelectQuery(null); setView('home'); setDevOpen(false); setMyLocation(null); gps.reset();
     setFloorPicker(null); setBuildingList(false); setSearchBuilding(null);
@@ -444,9 +462,10 @@ export function MapScreen({ active = true, photoCatalog = EMPTY_PHOTO_CATALOG, p
     focusOn(place);
   }
   function selectExample(startId: string, endId: string, run = false) {
-    const start = data.places.find((p) => p.id === startId);
-    const end = data.places.find((p) => p.id === endId);
+    const start = base.places.find((p) => p.id === startId);
+    const end = base.places.find((p) => p.id === endId);
     if (!start || !end) return;
+    setFestivalRoute(false);
     setFrom(start); setTo(end); setRequest(null); setRestroom(null); setView('plan'); setDevOpen(false); setFloorPicker(null);
     setBuildingId(null); setLevel(null);
     if (run) findRoute(start, end);

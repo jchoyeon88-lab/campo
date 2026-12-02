@@ -1,4 +1,5 @@
 import type { CampusPlace, TravelMode } from '../contracts.ts';
+import type { CampusScope } from '../campus/scope.ts';
 import type { CampusRuntime } from '../campus/types.ts';
 
 export const TABS = ['논술', '축제', '지도·길찾기', '학교행사', '내정보'] as const;
@@ -11,6 +12,11 @@ export interface Destination {
   nodeId: string | null;
   kind: 'place' | 'essay' | 'stall' | 'event' | 'stage';
   demo: boolean;
+  /**
+   * 이 목적지가 어느 지도 위의 지점인가. 축제 탭에서 만든 부스·게이트·동선 목적지만 'festival'이고,
+   * 없거나 'base'면 일반 지도(hanyang-seoul)다. 지도 화면은 이 값으로 축제 지도(hanyang-seoul-festival)를 고른다.
+   */
+  campus?: CampusScope;
   fromNodeId?: string | null;
   flow?: 'enter' | 'queue' | 'exit';
 }

@@ -41,5 +41,6 @@ yarn-error.*
 /ios
 /android
 
-# campus data bundled by scripts/bundle-campus.mjs
+# campus data bundled by scripts/bundle-campus.mjs (일반 지도·축제 전용 지도)
 assets/campus.generated.json
+assets/campus-festival.generated.json

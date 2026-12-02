@@ -1,30 +1,44 @@
-// Copies one campus folder into the app as a single JSON asset, so the app opens the map without a network.
-//   node scripts/bundle-campus.mjs [campus id]      (default: CAMPO_CAMPUS or hanyang-seoul)
-// The result (assets/campus.generated.json) is not committed: it is made again before every start, export and
-// typecheck. Only the map itself goes in (campus.json and the GeoJSON layers, SPEC 4.3); overrides, observations,
-// calibration and the editor's OSM import are not needed on a phone and are left out on purpose.
+// Copies campus folders into the app as JSON assets, so the app opens its maps without a network.
+//   node scripts/bundle-campus.mjs [campus id...]      (no argument: every campus the app ships)
+// The app ships two maps (data/campuses):
+//   hanyang-seoul           → assets/campus.generated.json          (지도·길찾기 탭)
+//   hanyang-seoul-festival  → assets/campus-festival.generated.json (축제 탭의 부스 지도·축제에서 시작한 길찾기)
+// CAMPO_CAMPUS replaces only the base map id (a dev build against another campus); the festival map is always bundled.
+// The results are not committed: they are made again before every start, export and typecheck. Only the map itself goes
+// in (campus.json and the GeoJSON layers, SPEC 4.3); overrides, observations, calibration and the editor's OSM import
+// are not needed on a phone and are left out on purpose.
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url));
-const campus = process.argv[2] ?? process.env.CAMPO_CAMPUS ?? 'hanyang-seoul';
-const dir = join(here, '../../../data/campuses', campus);
-const out = join(here, '../assets/campus.generated.json');
+const assets = join(here, '../assets');
+const BASE_CAMPUS = process.env.CAMPO_CAMPUS ?? 'hanyang-seoul';
+const FESTIVAL_CAMPUS = 'hanyang-seoul-festival';
+
+/** A campus id goes to its own asset file; the festival map must not overwrite the base one. */
+const outName = (campus) => (campus === FESTIVAL_CAMPUS ? 'campus-festival.generated.json' : 'campus.generated.json');
 
 const wanted = (path) => path === 'campus.json' || path.endsWith('.geojson');
 
-const entries = await readdir(dir, { recursive: true, withFileTypes: true });
-const files = [];
-for (const entry of entries) {
-  if (!entry.isFile()) continue;
-  const abs = join(entry.parentPath, entry.name);
-  const path = relative(dir, abs).split(sep).join('/');
-  if (wanted(path)) files.push({ path, text: await readFile(abs, 'utf8') });
+async function bundle(campus) {
+  const dir = join(here, '../../../data/campuses', campus);
+  const entries = await readdir(dir, { recursive: true, withFileTypes: true });
+  const files = [];
+  for (const entry of entries) {
+    if (!entry.isFile()) continue;
+    const abs = join(entry.parentPath, entry.name);
+    const path = relative(dir, abs).split(sep).join('/');
+    if (wanted(path)) files.push({ path, text: await readFile(abs, 'utf8') });
+  }
+  files.sort((a, b) => (a.path < b.path ? -1 : 1));
+  if (!files.some((f) => f.path === 'campus.json')) throw new Error(`${dir} has no campus.json`);
+  const out = join(assets, outName(campus));
+  await mkdir(dirname(out), { recursive: true });
+  await writeFile(out, `${JSON.stringify({ campus, files })}\n`, 'utf8');
+  console.log(`bundled ${files.length} files of ${campus} into assets/${outName(campus)}`);
 }
-files.sort((a, b) => (a.path < b.path ? -1 : 1));
-if (!files.some((f) => f.path === 'campus.json')) throw new Error(`${dir} has no campus.json`);
 
-await mkdir(dirname(out), { recursive: true });
-await writeFile(out, `${JSON.stringify({ campus, files })}\n`, 'utf8');
-console.log(`bundled ${files.length} files of ${campus} into assets/campus.generated.json`);
+const asked = process.argv.slice(2);
+const campuses = asked.length > 0 ? asked : [BASE_CAMPUS, ...(BASE_CAMPUS === FESTIVAL_CAMPUS ? [] : [FESTIVAL_CAMPUS])];
+for (const campus of campuses) await bundle(campus);
