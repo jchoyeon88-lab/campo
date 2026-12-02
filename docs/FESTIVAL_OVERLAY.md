@@ -1,7 +1,7 @@
 # 축제 오버레이 (게이트 색·대기열 줄·부스 블록)
 
 축제 기간에만 지도 위에 그리는 표시 자료를 지도 데이터와 분리한 파일과, 사진에서 그 초안을 자동으로 만드는 코드를 설명한다.
-대상 독자: Phase 2(관리자 웹·편집기), Phase 3(앱) 작업자.
+대상 독자: Phase 2(관리자 웹·편집기), Phase 3(앱) 작업자. 지금은 Phase 1~3이 모두 구현되어 있다.
 
 ## 왜 나눴나
 
@@ -23,7 +23,7 @@
 | `packages/core/src/festival/photo/*` | 사진 기반 자동 매핑 |
 | `data/campuses/hanyang-seoul-festival/festival-overlay.json` | 지금의 축제 오버레이(그린 자료를 옮긴 초안) |
 
-오버레이 파일은 캠퍼스 폴더 안에 있지만 지도 데이터가 아니다. `@campo/core`의 `isCampusFile`·`parseCampus`가 읽지 않으므로(파일 이름이 `campus.json`·`overrides.json`·`calibration.json`·`observations/*.jsonl`·`*.geojson`이 아님) `npm run validate`·앱 번들(`scripts/bundle-campus.mjs`)에 섞이지 않는다.
+오버레이 파일은 캠퍼스 폴더 안에 있지만 지도 데이터가 아니다. `@campo/core`의 `isCampusFile`·`parseCampus`가 읽지 않으므로(파일 이름이 `campus.json`·`overrides.json`·`calibration.json`·`observations/*.jsonl`·`*.geojson`이 아님) `npm run validate`에 섞이지 않는다. 앱 번들(`scripts/bundle-campus.mjs`)은 축제 지도와 함께 이 파일을 **담기만** 하고(Phase 3), 앱도 `loadBundledCampus`에서 지도 파일만 골라 읽으므로 지도 데이터로 섞이지 않는다.
 
 ## 형식
 
@@ -94,6 +94,7 @@ import {
 | `festival-booth` | Polygon | `color`, `label`, `category`, `review` |
 
 MapLibre에서는 `line-dasharray`(dash/gap을 화면 픽셀로 환산), `circle-radius`(dot_radius_m 환산)로 그리면 된다.
+앱(Phase 3)은 여기에 `color_dim`(고르지 않은 게이트의 저채도 색)과 `dim`(0/1)을 더해, 고른 게이트의 줄만 선명하게 그린다.
 
 ## 지금의 초기 자료(그린 선 옮기기)
 
@@ -179,13 +180,35 @@ const result = draftOverlayFromPhoto(image, {
 
 ### 남은 것
 
-- 앱(Phase 3)은 아직 오버레이를 그리지 않는다(번들에도 넣지 않는다).
+- 편집기에서 초안을 확인해 `draft: false`로 저장하는 일은 사람이 해야 한다(앱은 지금 초안도 그리되 화면에 '확인 전 초안'이라고 알린다 — 아래 Phase 3).
 
-### Phase 3(앱)에서 할 일
+## Phase 3 구현(2026-12-02, feat/festival-separate-map) — 앱
 
-- 축제 탭 지도에서 `overlayToFeatures`의 Feature를 색·폭·점선 그대로 그린다(대기열 줄이 지도 위에 보인다).
-- 대기열 항목을 누르면 지금처럼 시작 지점→게이트 길찾기를 하되, 화면에 “이 선은 줄이 늘어선 모양이고, 안내하는 길은 보행로입니다”를 유지한다.
-- 앱 번들(`scripts/bundle-campus.mjs`)은 아직 오버레이 파일을 담지 않는다. 축제 지도와 같이 묶으려면 `wanted(path)`에 `festival-overlay.json`을 더하고, 앱이 번들에서 읽는 경로를 하나 더 만들면 된다.
+### 오버레이가 앱까지 오는 길
+
+- 앱 번들: `scripts/bundle-campus.mjs`의 `wanted(path)`가 `festival-overlay.json`도 담는다. `assets/campus-festival.generated.json`에 파일이 함께 들어가고(일반 지도 번들에는 없다), `loadBundledCampus`는 `isCampusFile`로 걸러 지도로는 읽지 않는다(그러지 않으면 "GeoJSON FeatureCollection이 아닙니다" 안내가 지도 화면에 뜬다).
+- 서버: `apps/app/src/campus/remote.ts`의 `MAP_PATH`가 `festival-overlay.json`을 받아들인다(0008의 check와 같은 규칙). 서버에 오버레이가 있으면 **서버 것**, 없으면 **앱 번들 것**을 쓴다(`readFestivalOverlay`). 오버레이만 새로 올려도 지도 새로고침으로 반영된다.
+- 읽기·검사: `src/features/festival/overlay.ts`가 core `parseFestivalOverlay`로 검사하고, 문제가 있으면 그리지 않고 안내 줄을 남긴다. 훅은 `src/hooks/useFestivalOverlay.ts`.
+
+### 지도에 그리는 방법
+
+- `overlayToFeatures`의 Feature에 앱이 두 속성을 더한다: `color_dim`(저채도 색)과 `dim`(0/1). 게이트 색·폭·점선 설정은 그대로 쓴다.
+- 레이어(`src/features/map/festivalLayers.ts`, `CampusMap.tsx`의 `app-festival` 소스): 부스 면(반투명, 확인 필요는 더 옅게) → 부스 테두리 → 대기열 실선 띠(`width_m`을 배율에 맞춰 화면 픽셀로 환산) → 끊긴 곳 점선(`line-dasharray`) → 끊긴 곳의 작은 점(`dot_radius_m` 반지름, 흰 테두리) → 게이트 원. 소스는 늘 마운트해 두고(자료가 없으면 빈 모음) 레이어 순서를 첫 프레임부터 지킨다.
+- 게이트 이름표는 React Native 마커(색 점 + `GATE A`)라서 지도를 돌려도 수평으로 읽힌다.
+- **게이트별 색**: GATE A 노랑 `#FACC15`, GATE B 주황 `#F97316`, GATE C 보라 `#A855F7` — 오버레이 파일의 색을 그대로 쓴다(앱에 색을 따로 적지 않는다).
+- **선택 강조**: 게이트(또는 그 대기열) 하나가 골라지면 그 게이트의 Feature만 `dim: 0`(선명·불투명 0.9), 다른 게이트의 줄·점·블록은 `dim: 1`(저채도 색, 불투명 0.32, 조금 가늘게). 아무 게이트도 고르지 않은 전체 보기에서는 모두 `dim: 0`이다. 고른 게이트는 (1) 경로의 출발·도착 지점이 가리키는 게이트(축제 탭의 게이트 찾기·대기열 동선) 또는 (2) 지도에서 누른 게이트다. 지도에서 게이트·줄을 누르면 그 게이트 카드(대기열 색 이름·약 몇 m, 출발지로/도착지로)가 뜨고, 길찾기 결과 화면에서는 줄만 바뀌어 대기열끼리 비교된다.
+
+### 어디에 그리는가(검색 분리와 같은 규칙)
+
+- `지도`·`길찾기` 탭의 평소 화면에는 오버레이가 **뜨지 않는다**. 축제 탭에서 부스·게이트·동선·무대를 눌러 그 지도로 들어왔을 때(`festivalRoute`)만 그린다.
+- 축제 탭의 부스 배치도(`BoothMap`)에도 게이트 줄·부스 블록을 그린다(전체 보기).
+- 지도 검색: `src/features/festival/config.ts`의 `FESTIVAL_SEARCH_ENABLED`(지금 `false`)가 꺼져 있으면 게이트·대기열 시작 지점은 **검색되지 않는다**(축제 지도에서도). 축제 기간에만 `true`로 바꿔 켠다. 평소 지도 검색은 그대로다(그 지점 자체가 일반 지도에 없다).
+- 초안: `FESTIVAL_OVERLAY_SHOW_DRAFT`(지금 `true`)가 켜져 있으면 `draft: true` 오버레이도 그리고, 시트에 "확인 전 초안입니다"를 함께 띄운다. `false`로 바꾸면 사람이 확인해 저장한 오버레이만 앱에 보인다.
+
+### 확인한 것
+
+- `node scripts/bundle-campus.mjs` → `assets/campus-festival.generated.json`에 `festival-overlay.json` 포함(축제 36개 파일, 일반 35개).
+- `test/festivalOverlay.test.ts`: 번들 포함·서버 우선/번들 폴백·깨진 파일·초안 처리, 게이트 색 3종과 저채도 색, 선택 시 `dim`/`color_dim`, 전체 보기, `line`↔`dashed_gap`(점선+점)·부스 폴리곤, 지점 id→게이트, 검색 분리(스위치 on/off), 미터→픽셀 보간식과 레이어 paint.
 
 ## 한계
 
