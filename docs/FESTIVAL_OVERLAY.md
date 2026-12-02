@@ -1,0 +1,166 @@
+# 축제 오버레이 (게이트 색·대기열 줄·부스 블록)
+
+축제 기간에만 지도 위에 그리는 표시 자료를 지도 데이터와 분리한 파일과, 사진에서 그 초안을 자동으로 만드는 코드를 설명한다.
+대상 독자: Phase 2(관리자 웹·편집기), Phase 3(앱) 작업자.
+
+## 왜 나눴나
+
+대기열 줄은 사람이 걷는 길이 아니라 **줄이 늘어선 모양**이다. 지난 작업(`f08479a`, `5751c90`)에서는 편집기에서 그린 대기열 선이 `outdoor.geojson`의 보행 구간으로 들어가, 대기열이 길찾기 그래프의 일부가 되었다. 그러면
+
+- 길찾기가 “대기열을 따라 걷는 길”을 안내하고(실제로는 통행이 막힌 곳), 검사에서 끊긴 지점·고립 지점 경고가 늘고,
+- 대기열을 지도에서 고쳐도 앱의 길안내가 같이 흔들린다.
+
+그래서 Phase 1에서 대기열 줄·게이트 색·부스 블록을 **표시 전용 오버레이**로 옮겼다. 길찾기는 `outdoor.geojson`의 지점·구간만 읽고, 오버레이는 지도 위에 색과 모양만 그린다.
+
+## 파일
+
+| 파일 | 내용 |
+|---|---|
+| `data/schema/festival-overlay.schema.json` | 파일 형식(JSON Schema 2020-12) |
+| `packages/core/src/festival/types.ts` | 같은 형식의 TypeScript 타입 |
+| `packages/core/src/festival/overlay.ts` | 검사·지도 Feature 변환·길이·저장 형식 |
+| `packages/core/src/festival/fromDrawn.ts` | 이미 그린 대기열 선 → 오버레이 |
+| `packages/core/src/festival/photo/*` | 사진 기반 자동 매핑 |
+| `data/campuses/hanyang-seoul-festival/festival-overlay.json` | 지금의 축제 오버레이(그린 자료를 옮긴 초안) |
+
+오버레이 파일은 캠퍼스 폴더 안에 있지만 지도 데이터가 아니다. `@campo/core`의 `isCampusFile`·`parseCampus`가 읽지 않으므로(파일 이름이 `campus.json`·`overrides.json`·`calibration.json`·`observations/*.jsonl`·`*.geojson`이 아님) `npm run validate`·앱 번들(`scripts/bundle-campus.mjs`)에 섞이지 않는다.
+
+## 형식
+
+```json
+{
+  "format": "campo-festival-overlay/1",
+  "campus_id": "hanyang-seoul-festival",
+  "festival_id": "orum-2026",
+  "updated_at": "2026-12-02",
+  "draft": true,
+  "gates": [
+    { "id": "gate-a", "label": "GATE A", "zone": "한양존", "color": "#FACC15",
+      "node_id": "n_out_okpk39", "position": [127.045033554, 37.556354433] }
+  ],
+  "queues": [
+    { "id": "queue-yellow", "gate_id": "gate-a", "label": "역사관 쪽 대기열",
+      "color_name": "노랑", "color": "#FACC15", "width_m": 3,
+      "from_node_id": "n_out_etkix7", "to_node_id": "n_out_okpk39",
+      "segments": [
+        { "type": "line", "coordinates": [[127.0452484, 37.5576447], [127.0452316, 37.5575624]] },
+        { "type": "dashed_gap", "coordinates": [[127.0452316, 37.5575624], [127.0452, 37.5575]],
+          "dot_radius_m": 0.8, "dash_m": 1.5, "gap_m": 1.2, "note": "공사 구간" }
+      ] }
+  ],
+  "booths": [
+    { "id": "booth-001", "name": "축구 유니폼", "category": "goods", "gate_id": null,
+      "polygon": [[127.045, 37.556], [127.04505, 37.556], [127.04505, 37.55604], [127.045, 37.55604], [127.045, 37.556]],
+      "review": true }
+  ],
+  "sources": [{ "kind": "drawn", "note": "편집기에서 그린 선을 옮김" }]
+}
+```
+
+- **게이트**: `color`(#RRGGBB)로 구분한다. 같은 축제의 게이트끼리 색이 달라야 하고(검사에서 막음), 대기열은 그 게이트의 색으로 그린다.
+- **대기열 구간**
+  - `line`: 줄이 이어진 곳. 지도에 실선 띠(`width_m`, 기본 3 m)로 그린다.
+  - `dashed_gap`: 통행 방해 등으로 줄이 끊긴 곳. `coordinates`마다 작은 점(`dot_radius_m`, 기본 0.8 m)을 찍고, 점 사이는 `dash_m`·`gap_m`(기본 1.5 m·1.2 m) 점선으로 잇는다.
+- **부스**: 닫힌 링 폴리곤(첫 점 = 끝 점). 네모난 블록이면 꼭짓점 4개 + 닫는 점. `category`는 `food|goods|game|experience|stage|info|emergency|other`.
+- `draft: true`는 사람이 편집기에서 확인하기 전이라는 뜻이고, `booths[].review: true`는 이름·종류를 사람이 정해야 한다는 뜻이다.
+- `node_id`(게이트)·`from_node_id`/`to_node_id`(대기열)는 **지도 지점 id**다. 오버레이는 이 지점을 길찾기 목적지로 쓸 수 있게 가리키기만 하고, 줄의 모양과 길찾기는 서로 영향을 주지 않는다.
+
+## 코드
+
+`@campo/core`의 루트에서 모두 내보낸다(`packages/core/src/festival/index.ts`).
+
+```ts
+import {
+  parseFestivalOverlay,     // 스키마 + 뜻 검사 → { overlay, problems }
+  overlayProblems,          // 뜻 검사만
+  overlayToFeatures,        // 지도에 그릴 Feature 모음(색·폭·점선·점 반지름 속성 포함)
+  overlaySummary,           // 게이트·대기열·부스 수, 대기열 길이 합, 끊긴 곳 수, 게이트 색
+  queuePolyline, queueLengthM, queueEndpoints,
+  formatFestivalOverlay,    // 저장용 텍스트(id 정렬, 좌표 7자리, 좌표 배열은 한 줄)
+  overlayFromDrawnQueues,   // 그린 선 → 오버레이
+  draftOverlayFromPhoto,    // 사진 → 오버레이 초안
+  fitImageToMap,            // 기준점 → 사진↔지도 변환(닮음·아핀·호모그래피)
+} from '@campo/core';
+```
+
+`overlayToFeatures`가 주는 Feature의 `properties.layer`:
+
+| layer | geometry | 쓰는 속성 |
+|---|---|---|
+| `festival-gate` | Point | `color`, `label`, `gate_id` |
+| `festival-queue-line` | LineString | `color`, `width_m`, `queue_id`, `gate_id` |
+| `festival-queue-gap` | LineString | `color`, `dash_m`, `gap_m`, `queue_id`, `gate_id` |
+| `festival-queue-dot` | Point | `color`, `dot_radius_m`, `queue_id` |
+| `festival-booth` | Polygon | `color`, `label`, `category`, `review` |
+
+MapLibre에서는 `line-dasharray`(dash/gap을 화면 픽셀로 환산), `circle-radius`(dot_radius_m 환산)로 그리면 된다.
+
+## 지금의 초기 자료(그린 선 옮기기)
+
+`festival-overlay.json`의 게이트 3곳·대기열 3줄은 진우님이 축제 지도에 그려 둔 지점과 선을 옮긴 것이다.
+
+| 대기열 | 게이트 | 안내 이미지 색 | 시작 지점 | 길이 |
+|---|---|---|---|---|
+| `queue-orange` | GATE B | 주황 `#F97316` | `n_out_5bi5v6` (한양존 GateB 대기열 시작) | 약 150 m |
+| `queue-yellow` | GATE A | 노랑 `#FACC15` | `n_out_etkix7` (한양존 GateA 대기열 시작) | 약 470 m |
+| `queue-purple` | GATE C | 보라 `#A855F7` | `n_out_gbebq7` (프렌즈존 GateC 대기열 시작) | 약 209 m |
+
+- 게이트 색은 안내 이미지의 줄 색(노랑=GATE A, 주황=GATE B, 보라=GATE C)을 그대로 썼다. 그래야 앱의 축제 안내(대기열 색 이름)와 지도가 같은 색을 말한다.
+- 그린 선은 보행 구간을 따라 그려져 있어 중간에 실제 보행로를 지난다. 옮길 때는 그 당시 그래프에서 시작 지점→게이트 최단 경로(같은 좌표)를 그대로 떠서 한 줄(`line`)로 담았다.
+- 주황 줄은 그린 선이 게이트에서 약 0.1 m 앞(지점 `n_out_jnk36o`)에서 끝나 있어, 마지막 점을 게이트 좌표에 붙였다. 나머지 두 줄은 게이트에 정확히 닿아 있다.
+- `booths`는 아직 비어 있다. 앱의 부스 자료에는 지도 지점이 없고(`nodeId: null`), 부스 블록을 그린 자료도 없다. Phase 2에서 사진 자동 매핑으로 만들거나 편집기에서 직접 그린다.
+
+### 지도(`outdoor.geojson`)에서 바뀐 것
+
+- 그린 대기열 전용 지점 18곳과 구간 26개를 지웠다(대기열 줄이 보행 그래프에 섞여 있던 부분).
+- 게이트 3곳·대기열 시작 3곳 지점은 그대로 두고, 각 지점을 가장 가까운 기존 보행 지점에 잇는 짧은 연결 구간 6개를 더했다(`e_out_fstga`…`e_out_fstsc`, 5~39 m, `source: "estimate"`). 이 연결은 현장 확인이 필요한 추정이다.
+- 그 결과 축제 지도는 일반 지도의 보행망을 그대로 쓰고, 게이트·대기열 시작 지점만 더한 모양이 된다. 대기열 시작→게이트 길찾기는 여전히 되지만(보행로를 따라), 이제 그 길은 대기열 모양이 아니라 보행로다.
+
+## 사진 기반 자동 매핑
+
+### 흐름
+
+1. **기준점** — 사진과 지도에서 모두 아는 점(주변 건물 모서리)을 2~4곳 이상 찍는다. 2곳이면 닮음변환, 3곳이면 아핀변환, 4곳 이상이면 호모그래피(비스듬히 찍은 사진의 원근)를 최소제곱으로 맞춘다. 결과에 기준점 오차(`residualM`)가 함께 나오고, 3 m를 넘으면 확인하라는 경고가 붙는다.
+2. **줄 따라가기** — 게이트 색(`rgb`)마다 칠해진 픽셀 덩어리를 찾아(8방향 연결) 줄의 중심을 따라 점의 차례로 만든다. 사진에서 줄이 끊겨 있으면 덩어리가 따로 나오므로, 초안 만들기가 같은 색의 가까운 줄을 게이트에서 먼 쪽부터 이어 붙이며 **끊긴 곳은 `dashed_gap`**(양 끝 점 + 점선)으로 만든다.
+3. **건물 벽에 맞추기** — 줄의 점이 건물 외곽선 1.5 m 안이면 벽 위로 붙인다(대기열은 보통 건물·담을 따라 선다).
+4. **부스 블록** — 부스 색으로 칠한 덩어리의 볼록 껍질을 감싸는 가장 작은 직사각형을 찾아(회전 포함) 폴리곤으로 옮기고, 가장 가까운 건물 벽 방향으로 돌려 그 벽에 나란히 붙인다. 사각형 모양(직각·변 길이)은 유지한다.
+5. **초안 파일** — `draft: true`, 부스는 `review: true`. 이름·부스 번호처럼 사진에서 확실하지 않은 것은 비워 둔다(지어내지 않는다).
+
+```ts
+const result = draftOverlayFromPhoto(image, {
+  campus_id: 'hanyang-seoul-festival',
+  festival_id: 'orum-2026',
+  frame: localFrame(campus.center),        // 캠퍼스 중심의 국소 미터 평면
+  buildings: [{ id, name, ring }],         // 주변 건물 외곽선(Position[])
+  gates: [{ id: 'gate-a', label: 'GATE A', color: '#FACC15', node_id: 'n_out_okpk39',
+            position: [127.0450, 37.5564] }],
+  anchors: [{ image: [412, 688], map: [127.0450, 37.5564], building_id }],
+  queueColors: [{ key: 'yellow', gate_id: 'gate-a', rgb: [250, 204, 21], color_name: '노랑' }],
+  boothColors: [{ key: 'goods', rgb: [0, 150, 150], category: 'goods' }],
+});
+// result.overlay  → 그대로 저장하면 festival-overlay.json
+// result.warnings → 사람이 확인할 것들(기준점 오차, 못 찾은 색, 너무 멀리 끊긴 줄, 너무 작은 블록)
+```
+
+`image`는 `{ width, height, data }`(RGBA 4바이트, 행 순서)다. 브라우저에서는 `<canvas>`의 `getImageData()` 결과를 그대로 넣으면 된다. 외부 API·인터넷을 쓰지 않으므로 사진이 밖으로 나가지 않는다.
+
+### Phase 2(관리자 웹 / 편집기)에서 할 일
+
+1. 축제 캠퍼스의 `festival-overlay.json`을 읽어 `parseFestivalOverlay`로 검사하고 `overlayToFeatures`로 지도 레이어에 그린다.
+2. 사진 올리기 → 사진 위에서 건물 모서리(기준점)를 찍고, 같은 건물의 지도 모서리를 고르게 한다(4곳 권장) → `draftOverlayFromPhoto`.
+3. 초안 경고를 화면에 보여 주고, 줄·부스를 끌어 고치고, 부스 이름·종류를 채운 뒤 `draft: false`, `review: false`로 저장한다(`formatFestivalOverlay`로 텍스트를 만들어 서버 `campus_map_files`에 `path: 'festival-overlay.json'`으로 저장).
+4. 관리자 웹의 `admin/src/lib/campusFiles.ts`는 지금 `campus.json`·`*.geojson`만 올린다(`MAP_PATH`). 오버레이 파일도 올리고 내려받게 하려면 `MAP_PATH`와 `supabase/migrations/0006`의 check를 함께 넓혀야 한다(데이터 담당과 상의).
+
+### Phase 3(앱)에서 할 일
+
+- 축제 탭 지도에서 `overlayToFeatures`의 Feature를 색·폭·점선 그대로 그린다(대기열 줄이 지도 위에 보인다).
+- 대기열 항목을 누르면 지금처럼 시작 지점→게이트 길찾기를 하되, 화면에 “이 선은 줄이 늘어선 모양이고, 안내하는 길은 보행로입니다”를 유지한다.
+- 앱 번들(`scripts/bundle-campus.mjs`)은 아직 오버레이 파일을 담지 않는다. 축제 지도와 같이 묶으려면 `wanted(path)`에 `festival-overlay.json`을 더하고, 앱이 번들에서 읽는 경로를 하나 더 만들면 된다.
+
+## 한계
+
+- 사진 인식은 **색으로 구분되는** 줄·블록만 찾는다. 같은 색을 두 게이트가 쓰면 구분하지 못하므로, 안내 이미지처럼 게이트마다 다른 색이어야 한다.
+- 글자·부스 이름·번호는 읽지 않는다(OCR 없음). 이름은 사람이 채운다.
+- 사진이 심하게 휘었거나 색이 바랜 경우 기준점 오차가 커진다. 경고가 뜨면 기준점을 다시 찍거나 편집기에서 손으로 고친다.
+- 자동 초안은 언제나 `draft: true`다. 사람이 확인하기 전에는 앱에 그대로 내보내지 않는다.
+- 휴대폰 원본 사진(수천만 화소)을 그대로 넣으면 느리고 메모리를 많이 쓴다. 긴 변 2000 px 정도로 줄여서 넣으면 충분하다(색 덩어리와 모양만 보므로 사진 해상도를 크게 잃지 않는다).

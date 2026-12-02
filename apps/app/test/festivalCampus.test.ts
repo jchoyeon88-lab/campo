@@ -49,10 +49,11 @@ const featuresOf = (text: string): GeoJsonFeature[] => (JSON.parse(text) as { fe
 const stall = { ...DEMO_CONTENT.stalls[0]!, nodeId: 'n_festival_stall' };
 
 describe('축제 전용 지도 데이터(data/campuses/hanyang-seoul-festival)', () => {
-  it('일반 지도를 그대로 복사하고 campus.json과 축제용 outdoor.geojson만 다르다', async () => {
+  it('일반 지도를 그대로 복사하고 campus.json·축제용 outdoor.geojson·축제 오버레이만 더 있다', async () => {
     const base = await filesOf(BASE_DIR);
     const festival = await filesOf(FESTIVAL_DIR);
-    expect([...festival.keys()].sort()).toEqual([...base.keys()].sort());
+    // 축제 지도에는 표시 전용 오버레이 파일(festival-overlay.json)이 하나 더 있다.
+    expect([...festival.keys()].sort()).toEqual([...[...base.keys()], 'festival-overlay.json'].sort());
     for (const [path, text] of base) {
       if (path === 'campus.json' || path === 'outdoor.geojson') continue;
       expect(festival.get(path), path).toBe(text);
@@ -61,12 +62,17 @@ describe('축제 전용 지도 데이터(data/campuses/hanyang-seoul-festival)',
     expect(meta.id).toBe(FESTIVAL_CAMPUS_ID);
     expect(meta.name).toBe('한양대학교 서울캠퍼스 (축제)');
     expect(meta.schema_version).toBe('0.2');
-    // outdoor.geojson은 일반 지도의 피처를 그대로 두고 게이트·대기열 지점과 그 길만 더한다.
+    // outdoor.geojson은 일반 지도의 피처를 그대로 두고 게이트·대기열 지점과 그 지점을 잇는 연결 구간만 더한다.
     const baseOutdoor = new Map(featuresOf(base.get('outdoor.geojson')!).map((feature) => [feature.id, feature]));
     const festivalOutdoor = new Map(featuresOf(festival.get('outdoor.geojson')!).map((feature) => [feature.id, feature]));
     for (const [id, feature] of baseOutdoor) expect(festivalOutdoor.get(id), id).toEqual(feature);
     const added = [...festivalOutdoor.keys()].filter((id) => !baseOutdoor.has(id));
     for (const id of FESTIVAL_NODE_IDS) expect(added, id).toContain(id);
+    // 대기열 줄은 보행 그래프가 아니라 오버레이 파일에 있고, 그 게이트 지점을 가리킨다.
+    const overlay = JSON.parse(festival.get('festival-overlay.json')!) as { format: string; campus_id: string; gates: { id: string; node_id: string }[] };
+    expect(overlay.format).toBe('campo-festival-overlay/1');
+    expect(overlay.campus_id).toBe(FESTIVAL_CAMPUS_ID);
+    expect(Object.fromEntries(overlay.gates.map((gate) => [gate.id, gate.node_id]))).toEqual(GATE_NODES);
   });
 
   it('앱이 읽는 모양(번들)에서도 일반 지도 지점을 그대로 두고 축제 지점을 더한다', async () => {

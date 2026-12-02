@@ -1,0 +1,195 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "campo-festival-overlay.schema.json",
+  "title": "Campo festival overlay (축제 오버레이)",
+  "description": "축제 기간에만 지도 위에 그리는 표시 자료(게이트 색, 대기열 줄, 부스 블록). 길찾기 그래프(outdoor.geojson의 지점·구간)와 분리된 파일이며, 길찾기는 이 파일을 읽지 않는다. TypeScript 쪽은 packages/core/src/festival/types.ts.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format", "campus_id", "gates", "queues", "booths"],
+  "properties": {
+    "format": { "const": "campo-festival-overlay/1" },
+    "campus_id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$" },
+    "festival_id": { "type": ["string", "null"] },
+    "name": { "type": ["string", "null"] },
+    "updated_at": { "type": ["string", "null"] },
+    "draft": {
+      "description": "사람이 편집기에서 확인하기 전의 초안이면 true.",
+      "type": "boolean"
+    },
+    "gates": {
+      "description": "게이트마다 다른 색을 가진다(대기열은 그 색으로 그린다).",
+      "type": "array",
+      "items": { "$ref": "#/$defs/gate" }
+    },
+    "queues": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/queue" }
+    },
+    "booths": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/booth" }
+    },
+    "sources": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/source" }
+    }
+  },
+  "$defs": {
+    "color": {
+      "description": "#RRGGBB",
+      "type": "string",
+      "pattern": "^#[0-9A-Fa-f]{6}$"
+    },
+    "position": {
+      "description": "[경도, 위도] (EPSG:4326)",
+      "type": "array",
+      "prefixItems": [
+        { "type": "number", "minimum": -180, "maximum": 180 },
+        { "type": "number", "minimum": -90, "maximum": 90 }
+      ],
+      "items": false,
+      "minItems": 2,
+      "maxItems": 2
+    },
+    "gate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "label", "color"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$" },
+        "label": { "type": "string", "minLength": 1 },
+        "zone": { "type": ["string", "null"] },
+        "color": { "$ref": "#/$defs/color" },
+        "node_id": {
+          "description": "그 게이트의 지도 지점 id(길찾기 목적지). 없으면 null.",
+          "type": ["string", "null"]
+        },
+        "position": {
+          "anyOf": [{ "$ref": "#/$defs/position" }, { "type": "null" }]
+        }
+      }
+    },
+    "segment": {
+      "description": "line은 실선, dashed_gap은 통행 방해 등으로 줄이 끊긴 곳(좌표마다 작은 점, 점 사이는 점선).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "coordinates"],
+      "properties": {
+        "type": { "enum": ["line", "dashed_gap"] },
+        "coordinates": {
+          "type": "array",
+          "minItems": 2,
+          "items": { "$ref": "#/$defs/position" }
+        },
+        "dot_radius_m": { "type": "number", "exclusiveMinimum": 0, "maximum": 5 },
+        "dash_m": { "type": "number", "exclusiveMinimum": 0, "maximum": 10 },
+        "gap_m": { "type": "number", "minimum": 0, "maximum": 10 },
+        "note": { "type": ["string", "null"] }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "type": { "const": "line" } }, "required": ["type"] },
+          "then": {
+            "not": {
+              "anyOf": [
+                { "required": ["dot_radius_m"] },
+                { "required": ["dash_m"] },
+                { "required": ["gap_m"] }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "queue": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "gate_id", "color", "segments"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$" },
+        "gate_id": { "type": "string", "minLength": 1 },
+        "label": { "type": ["string", "null"] },
+        "color_name": { "type": ["string", "null"] },
+        "color": { "$ref": "#/$defs/color" },
+        "width_m": { "type": "number", "minimum": 0.3, "maximum": 20 },
+        "from_node_id": { "type": ["string", "null"] },
+        "to_node_id": { "type": ["string", "null"] },
+        "segments": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/segment" }
+        }
+      }
+    },
+    "booth": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "polygon"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$" },
+        "name": { "type": ["string", "null"] },
+        "category": {
+          "enum": ["food", "goods", "game", "experience", "stage", "info", "emergency", "other"]
+        },
+        "zone": { "type": ["string", "null"] },
+        "gate_id": { "type": ["string", "null"] },
+        "number": { "type": ["integer", "null"], "minimum": 1 },
+        "color": { "anyOf": [{ "$ref": "#/$defs/color" }, { "type": "null" }] },
+        "polygon": {
+          "description": "닫힌 링(첫 점 = 끝 점).",
+          "type": "array",
+          "minItems": 4,
+          "maxItems": 64,
+          "items": { "$ref": "#/$defs/position" }
+        },
+        "review": { "type": "boolean" }
+      }
+    },
+    "anchor": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["image", "map"],
+      "properties": {
+        "image": {
+          "description": "사진 속 점 [x, y] 픽셀",
+          "type": "array",
+          "prefixItems": [{ "type": "number" }, { "type": "number" }],
+          "items": false,
+          "minItems": 2,
+          "maxItems": 2
+        },
+        "map": { "$ref": "#/$defs/position" },
+        "building_id": { "type": ["string", "null"] }
+      }
+    },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind"],
+      "properties": {
+        "kind": { "enum": ["drawn", "photo", "manual"] },
+        "note": { "type": ["string", "null"] },
+        "photo": {
+          "anyOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["width", "height"],
+              "properties": {
+                "file": { "type": ["string", "null"] },
+                "width": { "type": "integer", "minimum": 1 },
+                "height": { "type": "integer", "minimum": 1 },
+                "captured_at": { "type": ["string", "null"] }
+              }
+            },
+            { "type": "null" }
+          ]
+        },
+        "anchors": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/anchor" }
+        }
+      }
+    }
+  }
+}

@@ -125,5 +125,6 @@ export { PLAZA_JOIN_TOL_M, plazaJoins, type JoinEdge, type JoinNode } from './pl
 export * from './changeset/index.ts';
 export * from './reports/index.ts';
 export * from './survey/index.ts';
+export * from './festival/index.ts';
 export * from './matching/index.ts';
 export { describeSchemaErrors, type SchemaCheck } from './json-schema.ts';
