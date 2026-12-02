@@ -9,6 +9,8 @@ import { validLngLat, validLngLatTuple } from './markerCoords.ts';
 import { compassState, coordinateBounds, outsideMask, routeBounds, routeConnectors, routeLine } from './model.ts';
 import { floorLines } from './indoor.ts';
 import { outdoorLines, outdoorPlazas } from './outdoor.ts';
+import { festivalLayerPaints, FESTIVAL_FILTERS, NO_FESTIVAL_FEATURES } from './festivalLayers.ts';
+import { festivalOverlayFrame } from '../festival/overlay.ts';
 import { Image } from 'expo-image';
 import type { MapProps, RoadviewPreview } from './mapTypes.ts';
 import { buildMarkers, DECLUTTER_THROTTLE_MS, DeclutterScheduler, floorFacilityNodes, labelLift, MARKER_KIND_LABEL, type MapMarker, type MapView, type PlacedMarker } from './mapLabels.ts';
@@ -40,6 +42,7 @@ export function CampusMap(props: MapProps) {
     onBuildingPress: (id: string) => latest.current.onBuildingPress?.(id),
     onCenter: (point: RoutePoint) => latest.current.onCenter?.(point),
     onLongPress: (point: RoutePoint) => latest.current.onLongPress?.(point),
+    onFestivalGate: (gateId: string) => latest.current.onFestivalGate?.(gateId),
   }), []);
   const { lng, lat } = props.center;
   const center = useMemo(() => ({ lng, lat }), [lng, lat]);
@@ -62,7 +65,7 @@ interface ViewSink { moving: (view: MapView) => void; settled: (view: MapView) =
 const CampusMapView = memo(function CampusMapView({ center, label, route, from, to, places, graph, buildingId, level, position, flow, onPoint, onPlace, focus = null, selected = null, fitPadding,
   photoSpots, onPhotoSpot, stepGroups, onStepGroup, preview = null, onOpenPreview,
   highlightBuildings = false, mappedBuildingIds = NO_IDS, onBuildingPress, hasBuildingPress, pickedBuildingId = null, markedBuildingId = null, highlight = null, stepFocus = null, onCenter,
-  threeD = false, onLongPress, pressPin = null }: ViewProps) {
+  threeD = false, onLongPress, pressPin = null, festival = null, onFestivalGate }: ViewProps) {
   const camera = useRef<CameraRef>(null);
   const [loaded, setLoaded] = useState(false);
   // Current viewport (center, zoom, bearing, size). Kept in a ref: a region event must not re-render the map. The marker
@@ -82,6 +85,9 @@ const CampusMapView = memo(function CampusMapView({ center, label, route, from, 
   const stepLine: Feature<LineString> | null = useMemo(() => (stepFocus && stepFocus.coordinates.length >= 2
     ? { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: stepFocus.coordinates } } : null), [stepFocus]);
   const indoor = useMemo(() => floorLines(graph, buildingId, level, route), [graph, buildingId, level, route]);
+  // 축제 오버레이: 고른 게이트 기준으로 선명/저채도 Feature를 만들고, 미터 폭은 지금 배율의 픽셀로 환산한다.
+  const festivalFrame = useMemo(() => festivalOverlayFrame(festival?.overlay ?? null, festival?.selectedGateId ?? null), [festival?.overlay, festival?.selectedGateId]);
+  const festivalPaints = useMemo(() => festivalLayerPaints(center.lat), [center.lat]);
   const wayAreas = useMemo(() => outdoorPlazas(graph), [graph]);
   const wayLines = useMemo(() => outdoorLines(graph), [graph]);
   const dots: FeatureCollection<Point> = useMemo(() => ({ type: 'FeatureCollection', features: places.map((place) => ({ type: 'Feature', properties: { id: place.id }, geometry: { type: 'Point', coordinates: [place.lng, place.lat] } })) }), [places]);
@@ -148,6 +154,12 @@ const CampusMapView = memo(function CampusMapView({ center, label, route, from, 
     const place = pressData.current.places.find((p) => p.id === id);
     if (place) { event.stopPropagation(); onPlace(place); }
   }, [onPlace]);
+  /** 축제 게이트(또는 그 대기열 줄)를 누르면 그 게이트를 고른다(다른 게이트 줄은 저채도·반투명). */
+  const onFestivalPress = useCallback((event: FeaturePressEvent) => {
+    const properties = event.nativeEvent.features[0]?.properties;
+    const gateId = properties?.['gate_id'];
+    if (typeof gateId === 'string' && gateId !== '') { event.stopPropagation(); onFestivalGate?.(gateId); }
+  }, [onFestivalGate]);
   // Photo pins are React Native markers (PhotoPinMarker): the pin is drawn and tapped there (a Pressable, which a pan never
   // fires). A tap marks the time, and a map tap that the same touch also produced is ignored, so it cannot close the bubble
   // the pin just opened. There is no native dot layer under them any more (the green dots were dropped: the pin is the mark).
@@ -243,6 +255,16 @@ const CampusMapView = memo(function CampusMapView({ center, label, route, from, 
         <Layer id="app-outdoor-way-stairs" type="line" filter={F.stairs} paint={P.stairs} layout={ROUND} />
         <Layer id="app-outdoor-way-stairs-ticks" type="line" filter={F.stairs} paint={P.stairTicks} layout={ROUND_JOIN} />
       </GeoJSONSource>}
+      {/* 축제 오버레이(게이트 색·대기열 줄·부스 블록). 축제 탭에서 들어온 지도에서만 자료가 있고, 늘 마운트해 두어
+          레이어 순서를 첫 프레임부터 지킨다(경로선·실내 층·마커는 이 위에 그린다). */}
+      <GeoJSONSource id="app-festival" data={festivalFrame.collection.features.length > 0 ? festivalFrame.collection : NO_FESTIVAL_FEATURES} onPress={onFestivalPress} hitbox={FESTIVAL_HITBOX}>
+        <Layer id="app-festival-booth" type="fill" filter={FESTIVAL_FILTERS.booth as unknown as FilterSpecification} paint={festivalPaints.boothFill as unknown as FillPaint} />
+        <Layer id="app-festival-booth-line" type="line" filter={FESTIVAL_FILTERS.booth as unknown as FilterSpecification} layout={ROUND_JOIN} paint={festivalPaints.boothLine as unknown as LinePaint} />
+        <Layer id="app-festival-queue-line" type="line" filter={FESTIVAL_FILTERS.queueLine as unknown as FilterSpecification} layout={ROUND} paint={festivalPaints.queueLine as unknown as LinePaint} />
+        <Layer id="app-festival-queue-gap" type="line" filter={FESTIVAL_FILTERS.queueGap as unknown as FilterSpecification} layout={ROUND_JOIN} paint={festivalPaints.queueGap as unknown as LinePaint} />
+        <Layer id="app-festival-queue-dot" type="circle" filter={FESTIVAL_FILTERS.queueDot as unknown as FilterSpecification} paint={festivalPaints.queueDot as unknown as CirclePaint} />
+        <Layer id="app-festival-gate" type="circle" filter={FESTIVAL_FILTERS.gate as unknown as FilterSpecification} paint={festivalPaints.gate as unknown as CirclePaint} />
+      </GeoJSONSource>
       {/* Mapped buildings stay tappable everywhere (an all but invisible fill: an opacity of 0 may not be rendered, and so not hit);
           only the building whose floor picker is open is drawn, with a strong border and fill. */}
       {shapes.features.length > 0 && <GeoJSONSource id="app-mapped-buildings" data={shapes} hitbox={HITBOX} onPress={onBuildingShape}>
@@ -305,6 +327,13 @@ const CampusMapView = memo(function CampusMapView({ center, label, route, from, 
       {stepGroups.map((group, i) => <PhotoPinMarker key={`group:${group.key}`} id={`photo-pin:group:${group.key}`} lngLat={group.lngLat} index={i} count={group.entries.length}
         label={group.entries.length > 1 ? `경로 사진, ${group.entries.map((e) => e.label).join(' / ')}. 눌러서 고르기` : `경로 사진, ${group.entries[0]?.label ?? ''}. 눌러서 로드뷰 보기`} onOpen={openGroup} onTouch={markPinTouch} />)}
       {selected && visible(selected) && selected.id !== from?.id && selected.id !== to?.id && <SafeMarker id="selected-place" lngLat={validLngLat(selected.lng, selected.lat)} anchor="bottom"><View style={styles.selectedPin}><View style={styles.selectedDot} /></View></SafeMarker>}
+      {/* 게이트 이름표: 색 점 + 이름. 고르지 않은 게이트는 저채도·옅게. */}
+      {festivalFrame.gates.map((gate) => gate.position && validLngLatTuple(gate.position) ? <SafeMarker key={`festival-gate:${gate.id}`} id={`festival-gate:${gate.id}`} lngLat={validLngLatTuple(gate.position)} anchor="bottom" offset={[0, -14]}>
+        <View pointerEvents="none" style={[styles.gateLabel, gate.dim && styles.gateLabelDim]}>
+          <View style={[styles.gateChip, { backgroundColor: gate.dim ? gate.colorDim : gate.color }]} />
+          <Text style={[styles.gateText, gate.dim && styles.gateTextDim]}>{gate.label}</Text>
+        </View>
+      </SafeMarker> : null)}
       {visible(from) && from && <EndpointPin id="route-start" kind="from" lng={from.lng} lat={from.lat} />}
       {visible(to) && to && <EndpointPin id="route-end" kind="to" lng={to.lng} lat={to.lat} />}
       {preview && <PreviewBubble key={preview.key} preview={preview} onOpen={onOpenPreview} onTouch={markPinTouch} />}
@@ -456,6 +485,8 @@ const CompassButton = memo(function CompassButton({ bind, onPress }: { bind: { c
 const compassStyle = ({ pressed }: { pressed: boolean }) => [styles.compass, pressed && styles.compassPressed];
 const compassRotatedStyle = ({ pressed }: { pressed: boolean }) => [styles.compass, styles.compassRotated, pressed && styles.compassPressed];
 const DEFAULT_PADDING = { top: 40, bottom: 40, left: 35, right: 35 };
+/** 축제 오버레이(줄·점·게이트)를 누를 때의 여유 범위: 얇은 줄도 손가락으로 잡힌다. */
+const FESTIVAL_HITBOX = { top: 10, right: 10, bottom: 10, left: 10 };
 const ATTRIBUTION_BOTTOM = 22;
 const HITBOX = { top: 16, right: 16, bottom: 16, left: 16 };
 /**
@@ -574,6 +605,11 @@ const styles = StyleSheet.create({
   bubbleTail: { width: 12, height: 12, marginTop: -7, backgroundColor: 'white', borderRightWidth: 1, borderBottomWidth: 1, borderColor: '#D5DCE5', transform: [{ rotate: '45deg' }] },
   selectedPin: { width: 30, height: 30, borderRadius: 15, backgroundColor: '#142A44', borderWidth: 3, borderColor: 'white', alignItems: 'center', justifyContent: 'center', elevation: 4 },
   selectedDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: 'white' },
+  gateLabel: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 6, paddingVertical: 2, borderRadius: 8, backgroundColor: '#FFFFFFE6', borderWidth: 1, borderColor: '#D5DCE5', elevation: 3 },
+  gateLabelDim: { backgroundColor: '#FFFFFF99', borderColor: '#E2E8F0' },
+  gateChip: { width: 8, height: 8, borderRadius: 4 },
+  gateText: { fontSize: 11, lineHeight: 15, fontWeight: '800', color: '#142A44' },
+  gateTextDim: { color: '#8A97A8', fontWeight: '600' },
   pinTouch: { width: PIN_TOUCH, height: PIN_TOUCH, alignItems: 'center', justifyContent: 'center' },
   photoPin: { width: PHOTO_PIN, height: PHOTO_PIN, borderRadius: PHOTO_PIN / 2, backgroundColor: t.color.surface, borderWidth: 1, borderColor: t.color.border, alignItems: 'center', justifyContent: 'center', elevation: 4, shadowColor: '#0B1F3A', shadowOpacity: 0.22, shadowRadius: 3, shadowOffset: { width: 0, height: 1 } },
   pinTouchPressed: { opacity: 0.6 },

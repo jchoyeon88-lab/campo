@@ -1,6 +1,6 @@
 // 번들된 캠퍼스 파일을 읽어 길찾기 그래프와 GPS 매칭 망까지 만든다. 화면·React와 상관없는 순수 함수라
 // Node에서 그대로 테스트한다(test/loadBundledCampus.test.ts).
-import { buildGraph, buildMatchNetwork, parseCampus, type NodeFeature, type Position } from '@campo/core';
+import { buildGraph, buildMatchNetwork, isCampusFile, parseCampus, type NodeFeature, type Position } from '@campo/core';
 import type { CampusBuilding, CampusPlace, CampusSummary } from '../contracts.ts';
 import type { BundledCampus, CampusRuntime } from './types.ts';
 
@@ -58,7 +58,9 @@ function placeName(node: NodeFeature, buildingName: string | undefined): string 
 
 export function loadBundledCampus(bundle: BundledCampus, options: { now?: Date } = {}): CampusRuntime {
   const files = Array.isArray(bundle.files) ? bundle.files : [];
-  const loaded = parseCampus(files);
+  // 축제 오버레이(festival-overlay.json)는 지도 데이터가 아니라 표시 전용이다. 번들에는 함께 들어 있지만 지도로 읽지 않는다
+  // (읽으면 "GeoJSON FeatureCollection이 아닙니다" 안내가 지도 화면에 뜬다). 오버레이는 features/festival/overlay.ts가 읽는다.
+  const loaded = parseCampus(files.filter((file) => isCampusFile(file.path)));
   const meta = loaded.meta as { id?: unknown; name?: unknown; center?: unknown; bbox?: unknown } | undefined;
   if (!meta || typeof meta.id !== 'string' || !Array.isArray(meta.center) || meta.center.length < 2) {
     throw new CampusDataError('캠퍼스 데이터를 읽을 수 없습니다. 앱에 campus.json이 들어 있지 않거나 형식이 다릅니다.');

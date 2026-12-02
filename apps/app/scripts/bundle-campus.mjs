@@ -5,8 +5,8 @@
 //   hanyang-seoul-festival  → assets/campus-festival.generated.json (축제 탭의 부스 지도·축제에서 시작한 길찾기)
 // CAMPO_CAMPUS replaces only the base map id (a dev build against another campus); the festival map is always bundled.
 // The results are not committed: they are made again before every start, export and typecheck. Only the map itself goes
-// in (campus.json and the GeoJSON layers, SPEC 4.3); overrides, observations, calibration and the editor's OSM import
-// are not needed on a phone and are left out on purpose.
+// in (campus.json and the GeoJSON layers, SPEC 4.3) plus the festival overlay file; overrides, observations, calibration
+// and the editor's OSM import are not needed on a phone and are left out on purpose.
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -19,7 +19,10 @@ const FESTIVAL_CAMPUS = 'hanyang-seoul-festival';
 /** A campus id goes to its own asset file; the festival map must not overwrite the base one. */
 const outName = (campus) => (campus === FESTIVAL_CAMPUS ? 'campus-festival.generated.json' : 'campus.generated.json');
 
-const wanted = (path) => path === 'campus.json' || path.endsWith('.geojson');
+// The festival overlay (gate colours, queue lines, booth blocks) is display-only data, not a map layer: the app draws it
+// over the festival map only, so it travels with the festival campus bundle and nothing else reads it as map data.
+const OVERLAY_FILE = 'festival-overlay.json';
+const wanted = (path) => path === 'campus.json' || path.endsWith('.geojson') || path === OVERLAY_FILE;
 
 async function bundle(campus) {
   const dir = join(here, '../../../data/campuses', campus);

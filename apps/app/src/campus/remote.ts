@@ -15,8 +15,11 @@ export const CAMPUS_ID = 'hanyang-seoul';
  */
 export const FESTIVAL_CAMPUS_ID = 'hanyang-seoul-festival';
 
-/** 서버가 두는 경로: 편집기 개발 서버(CAMPUS_PATH)·0006의 check와 같은 규칙. */
-const MAP_PATH = /^(campus\.json|outdoor\.geojson|connections\.geojson|buildings\/[A-Za-z0-9]+\/(building|L-?[1-9][0-9]*)\.geojson)$/;
+/**
+ * 서버가 두는 경로: 편집기 개발 서버(CAMPUS_PATH)·0008의 check와 같은 규칙.
+ * `festival-overlay.json`은 지도 데이터가 아니라 축제 표시 전용 자료지만 같은 캠퍼스 폴더에 있으므로 함께 받는다(앱이 분리해 읽는다).
+ */
+const MAP_PATH = /^(campus\.json|outdoor\.geojson|connections\.geojson|festival-overlay\.json|buildings\/[A-Za-z0-9]+\/(building|L-?[1-9][0-9]*)\.geojson)$/;
 
 export const NOTICE = {
   noConnection: '서버에 연결할 수 없어 앱에 들어 있는 지도를 보여 줍니다.',

@@ -10,14 +10,14 @@ import type { BundledCampus, CampusRuntime } from '../src/campus/types.ts';
 /** packages/core/test/fixtures/campus-basic — 지점·구간·건물·층이 모두 있는 작은 캠퍼스. */
 export const CORE_FIXTURE_DIR = fileURLToPath(new URL('../../../packages/core/test/fixtures/campus-basic', import.meta.url));
 
-/** campus.json과 GeoJSON만 (scripts/bundle-campus.mjs와 같은 규칙). */
+/** campus.json과 GeoJSON, 그리고 축제 표시 전용 오버레이(scripts/bundle-campus.mjs와 같은 규칙). */
 export async function bundleOf(dir: string, campus = 'campus-basic'): Promise<BundledCampus> {
   const entries = await readdir(dir, { recursive: true, withFileTypes: true });
   const files: LoadedFile[] = [];
   for (const entry of entries) {
     if (!entry.isFile()) continue;
     const path = relative(dir, join(entry.parentPath, entry.name)).split(sep).join('/');
-    if (path !== 'campus.json' && !path.endsWith('.geojson')) continue;
+    if (path !== 'campus.json' && path !== 'festival-overlay.json' && !path.endsWith('.geojson')) continue;
     files.push({ path, text: await readFile(join(entry.parentPath, entry.name), 'utf8') });
   }
   files.sort((a, b) => (a.path < b.path ? -1 : 1));

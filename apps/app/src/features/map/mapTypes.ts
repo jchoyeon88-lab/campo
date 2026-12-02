@@ -1,4 +1,4 @@
-import type { CampusGraph } from '@campo/core';
+import type { CampusGraph, FestivalOverlay } from '@campo/core';
 import type { CampusPlace, CampusRouteView, RoutePoint } from '../../contracts.ts';
 import type { MarkerEntry, MarkerGroup, PhotoSpot } from '../../photos/roadviewModel.ts';
 
@@ -72,4 +72,20 @@ export interface MapProps {
   pressPin?: RoutePoint | null;
   /** 지도 가운데 핀으로 위치 고르기: 카메라가 멈출 때마다(그리고 처음 한 번) 화면 가운데 좌표를 알린다. */
   onCenter?: (point: RoutePoint) => void;
+  /**
+   * 축제 오버레이(게이트 색·대기열 줄·부스 블록). 축제 탭에서 들어온 지도에서만 값이 있고, 일반 지도에서는 null이다.
+   * `selectedGateId`가 있으면 그 게이트의 줄만 선명하고 다른 게이트의 줄은 저채도·반투명으로 그린다.
+   */
+  festival?: FestivalMapOverlay | null;
+  /** 지도에서 축제 게이트(또는 그 대기열)를 눌렀을 때 그 게이트 id. */
+  onFestivalGate?: (gateId: string) => void;
+}
+
+/** 지도에 그릴 축제 오버레이와 지금 고른 게이트. */
+export interface FestivalMapOverlay {
+  overlay: FestivalOverlay;
+  /** 고른 게이트 id. null이면 전체 보기(모든 줄을 선명하게). */
+  selectedGateId: string | null;
+  /** 사람이 아직 확인하지 않은 초안인가(화면에 안내를 띄운다). */
+  draft: boolean;
 }
