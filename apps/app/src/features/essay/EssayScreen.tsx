@@ -1,19 +1,19 @@
 import { useCallback, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import { SourceNotice, type SourceProps } from '../content/SourceNotice.tsx';
+import type { SourceProps } from '../content/SourceNotice.tsx';
 import { selectEssays } from '../content/selectors.ts';
 import type { ContentData, EssaySession } from '../content/types.ts';
-import { ESSAY_NOTICE } from '../content/mock.ts';
 import { essayDestination } from '../content/destinations.ts';
 import { DestinationActions } from '../content/DestinationActions.tsx';
 import { useAppSelector } from '../../state/AppState.tsx';
 import { useScreenBack } from '../../ui/useScreenBack.ts';
-import { Badge, Body, Bullets, Button, Caption, Card, Checklist, Chips, Empty, Hero, HeroStat, HeroStats, Page, Progress, SearchField, SectionHeader, Segmented } from '../../ui/kit.tsx';
+import { Badge, Body, Bullets, Button, Caption, Card, Checklist, Chips, Empty, Hero, HeroStat, HeroStats, Page, Progress, SearchField, SectionHeader, Segmented, s } from '../../ui/kit.tsx';
 import { theme as t } from '../../ui/theme.ts';
 import { shortDate } from '../festival/guide.ts';
 import { checkInTimeline } from './time.ts';
 
-export function EssayScreen({ data, active = true, sourceMode = 'demo', sourceNotice = null, onReload }: { data: ContentData; active?: boolean } & SourceProps) {
+export function EssayScreen({ data, active = true, sourceMode = 'demo', sourceNotice = null, onReload, reloading = false }: { data: ContentData; active?: boolean; reloading?: boolean } & SourceProps) {
+  const demo = sourceMode === 'demo';
   const lastEstimate = useAppSelector((s) => s.lastEstimate);
   const dates = [...new Set(data.essays.map((row) => row.examDate))].sort();
   const [date, setDate] = useState(dates[0] ?? '2026-11-28');
@@ -28,7 +28,13 @@ export function EssayScreen({ data, active = true, sourceMode = 'demo', sourceNo
   const firstCheckIn = data.essays.filter((row) => row.examDate === currentDate && row.checkInBy).map((row) => row.checkInBy!).sort()[0];
   const labels = Object.fromEntries(dates.map((value) => [value, shortDate(value)]));
   return <Page resetKey={`${active}:${selectedId}`} eyebrow={data.essays[0]?.seasonLabel ? `${data.essays[0].seasonLabel} 논술` : 'ESSAY'} title="논술 안내" subtitle="시험 시간·입실 마감·고사장 길찾기">
-    <SourceNotice sourceMode={sourceMode} sourceNotice={sourceNotice} onReload={onReload} demoText={ESSAY_NOTICE} />
+    {(demo || sourceNotice) && <View style={[st.card, demo && st.demoNotice]} accessibilityLiveRegion="polite">
+      <Text accessibilityRole="header" style={[s.bodyStrong, demo && { color: t.tone.amber.fg }]}>{demo ? '예시 정보 안내' : '데이터 출처 안내'}</Text>
+      <Body>{demo ? `${sourceNotice ?? '예시 정보를 표시합니다.'} 실제 시험 일정·고사장·준비물은 학교 공식 공지를 확인해 주세요.` : sourceNotice}</Body>
+      {sourceNotice && onReload && <View style={st.back}>
+        <Button compact secondary disabled={reloading} title={reloading ? '불러오는 중…' : '다시 불러오기'} onPress={onReload} />
+      </View>}
+    </View>}
     {selected ? <EssayDetail exam={selected} demo={sourceMode === 'demo'} travel={travel} onBack={() => setSelectedId(null)} /> : <>
       {dates.length > 0 && (dates.length <= 4
         ? <Segmented label="시험 날짜" values={dates} value={currentDate} onChange={setDate} labels={labels} />
@@ -89,6 +95,9 @@ function EssayDetail({ exam, demo, travel, onBack }: { exam: EssaySession; demo:
 }
 
 const st = StyleSheet.create({
+  card: { padding: 14, gap: t.space.sm, borderRadius: t.radii.card, borderWidth: 1, borderColor: t.color.border, backgroundColor: t.color.surface },
+  back: { alignSelf: 'flex-start' },
+  demoNotice: { backgroundColor: t.tone.amber.bg },
   row: { padding: 14, gap: 10 },
   rowHead: { flexDirection: 'row', gap: 12 },
   timeBox: { width: 72, borderRadius: 14, paddingVertical: 10, alignItems: 'center', backgroundColor: t.color.soft },
