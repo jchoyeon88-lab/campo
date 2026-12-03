@@ -74,6 +74,7 @@ async function scenario(name, run, viewport = { width: 390, height: 844 }, sourc
   if (only && !only.test(name)) return;
   const page = await browser.newPage({ viewport });
   const errors = [];
+  const reads = new Map();
   page.on('pageerror', (error) => errors.push(error.message));
   page.setDefaultTimeout(7000);
   try {
@@ -84,9 +85,17 @@ async function scenario(name, run, viewport = { width: 390, height: 844 }, sourc
       const endpoint = new URL(request.url());
       const table = endpoint.pathname.split('/').at(-1);
       assert.ok(Object.hasOwn(LIVE_ROWS, table));
-      if (table !== 'festival_days' && table !== 'campus_photos') assert.equal(endpoint.searchParams.get('is_published'), 'eq.true');
+      if (!['festival_days', 'campus_photos', 'campus_map_files'].includes(table)) assert.equal(endpoint.searchParams.get('is_published'), 'eq.true');
+      if (table === 'campus_map_files') assert.match(endpoint.searchParams.get('campus_id') ?? '', /^eq\.hanyang-seoul(?:-festival)?$/);
       if (table === 'campus_photos') assert.equal(endpoint.searchParams.get('campus_id'), 'eq.hanyang-seoul');
-      if (source === 'offline') { await route.abort('failed'); return; }
+      const count = (reads.get(table) ?? 0) + 1;
+      reads.set(table, count);
+      if (source === 'offline' || (source === 'retry' && count === 1)) {
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        await route.abort('failed');
+        return;
+      }
+      if (source === 'retry') await new Promise((resolve) => setTimeout(resolve, 300));
       if (source === 'photo-error' && table === 'campus_photos') { await route.fulfill({ status: 503, body: '{}' }); return; }
       const rows = source === 'empty' ? [] : source === 'bad-node' && table === 'essay_sessions'
         ? LIVE_ROWS[table].map((row) => ({ ...row, destination_node_id: 'missing-campus-node' })) : LIVE_ROWS[table];
@@ -94,7 +103,7 @@ async function scenario(name, run, viewport = { width: 390, height: 844 }, sourc
     });
     const params = new URLSearchParams(query); if (source) params.set('source', source);
     await page.goto(params.size ? `${url}?${params}` : url);
-    await text(page, '가장 가까운 화장실').waitFor();
+    await text(page, params.has('essay-estimate') ? '논술 안내' : '가장 가까운 화장실').waitFor();
     await run(page);
     assert.deepEqual(errors, []);
     results.push({ name, passed: true }); console.log('PASS', name);
@@ -179,8 +188,8 @@ async function boothSheetScenario(name, run) {
     results.push({ name, passed: false, error: String(error) }); throw error;
   } finally { await page.close(); }
 }
-async function handoffSearch(page, expected) {
-  await button(page, '여기까지 길찾기').click();
+async function handoffSearch(page, expected, action = '여기까지 길찾기') {
+  await button(page, action).click();
   await selected(page, '지도·길찾기');
   const dialog = searchSheet(page); await dialog.waitFor();
   assert.equal(await dialog.getByRole('textbox', { name: '장소 검색어' }).inputValue(), expected);
@@ -208,13 +217,62 @@ try {
     await p.getByRole('textbox', { name: '시험·고사장 검색' }).fill('오후   402');
     assert.equal(await button(p, '고사장 상세 보기').count(), 1);
     await button(p, '고사장 상세 보기').click();
-    await text(p, '실제 일정·배정 고사장').waitFor();
-    const check = p.getByRole('checkbox').first(); await check.click(); assert.equal(await check.getAttribute('aria-checked'), 'true');
-    await button(p, '즐겨찾기 추가').click(); await handoffSearch(p, '가상 시험관 가상 402호');
+    await text(p, '실제 시험 일정·고사장·준비물은 학교 공식 공지를 확인해 주세요.').waitFor();
+    const supplies = p.getByRole('progressbar', { name: '준비물·유의사항 진행률' });
+    const timeline = p.getByRole('progressbar', { name: '입실 동선 체크리스트 진행률' });
+    const arrival = p.getByRole('checkbox', { name: /고사장 건물 도착/ });
+    const room = p.getByRole('checkbox', { name: /고사실·준비물 확인/ });
+    assert.equal(await timeline.getAttribute('aria-valuemax'), '2');
+    await text(p, '출발지를 선택하고 길찾기를 완료하면 권장 출발 시각을 확인할 수 있습니다.').waitFor();
+    await absent(p.getByRole('checkbox', { name: /입실 마감|출발하기/ }));
+    for (const name of ['수험표(예시)', '신분증(예시)', '검정 필기구(예시)']) await p.getByRole('checkbox', { name }).click();
+    await text(p, '준비물을 모두 확인하셨습니다.').waitFor();
+    assert.equal(await supplies.getAttribute('aria-valuenow'), '3');
+    assert.equal(await timeline.getAttribute('aria-valuenow'), '0');
+    await arrival.click(); await room.click(); await text(p, '입실 동선을 모두 확인하셨습니다.').waitFor();
+    assert.equal(await timeline.getAttribute('aria-valuenow'), '2');
+    await room.click(); await absent(text(p, '입실 동선을 모두 확인하셨습니다.'));
+    assert.equal(await timeline.getAttribute('aria-valuenow'), '1');
+
+    await button(p, '시험 목록으로').click();
+    const search = p.getByRole('textbox', { name: '시험·고사장 검색' });
+    assert.equal(await search.inputValue(), '오후   402');
+    await search.fill('결과없는시험'); await text(p, '검색어와 일치하는 시험이 없습니다.').waitFor();
+    await button(p, '검색어 초기화').click(); assert.equal(await search.inputValue(), '');
+    await button(p, '고사장 상세 보기').first().click();
+    assert.equal(await supplies.getAttribute('aria-valuenow'), '0');
+    assert.equal(await timeline.getAttribute('aria-valuenow'), '0');
+    await button(p, '시험 목록으로').click();
+    await search.fill('가상 시험관 402');
+    await button(p, '고사장 상세 보기').click();
+    assert.equal(await supplies.getAttribute('aria-valuenow'), '3');
+    await checked(arrival, true); await checked(room, false);
+    await button(p, '즐겨찾기 추가').click(); await text(p, '내정보의 즐겨찾기에 저장했습니다.').waitFor();
+    await button(p, '즐겨찾기 해제').click(); await text(p, '즐겨찾기를 해제했습니다.').waitFor();
+    await button(p, '즐겨찾기 추가').click(); await handoffSearch(p, '가상 시험관 가상 402호', '고사장 길찾기');
     await tab(p, '내정보').click(); await button(p, '기타').click();
     await handoffSearch(p, '가상 시험관 가상 402호');
     await tab(p, '내정보').click(); await button(p, '즐겨찾기에서 삭제').click(); await text(p, '아직 담은 항목이 없습니다').waitFor();
   });
+  await scenario('essay estimate matches only the current venue and updates departure', async (p) => {
+    await button(p, '고사장 상세 보기').first().click();
+    const depart = p.getByRole('checkbox', { name: /출발하기/ });
+    const arrival = p.getByRole('checkbox', { name: /고사장 건물 도착/ });
+    const timeline = p.getByRole('progressbar', { name: '입실 동선 체크리스트 진행률' });
+    await arrival.click();
+    await button(p, '검사: 다른 고사장 경로').click(); await absent(depart);
+    assert.equal(await timeline.getAttribute('aria-valuemax'), '2');
+    await button(p, '검사: 10분 경로').click(); await depart.waitFor(); await depart.click();
+    const firstTime = await depart.getAttribute('aria-label');
+    assert.equal(await timeline.getAttribute('aria-valuenow'), '2');
+    assert.equal(await timeline.getAttribute('aria-valuemax'), '3');
+    await button(p, '검사: 20분 경로').click();
+    assert.notEqual(await depart.getAttribute('aria-label'), firstTime);
+    await checked(depart, false); await checked(arrival, true);
+    await button(p, '검사: 경로 지우기').click(); await absent(depart);
+    assert.equal(await timeline.getAttribute('aria-valuemax'), '2');
+    assert.equal(await timeline.getAttribute('aria-valuenow'), '1');
+  }, undefined, null, 'essay-estimate=1');
   await scenario('festival days, views, category and area filters, favorites and all three flow buttons', async (p) => {
     await tab(p, '축제').click(); await text(p, '이 날짜의 공연 정보가 아직 공개되지 않았습니다').waitFor();
     await button(p, 'DAY 2 · 10/2(금)').click(); await text(p, 'fromis_9').waitFor(); await text(p, '17시 이후 성동 03-2번 버스 회차 지점 변경').waitFor();
@@ -353,14 +411,14 @@ try {
     await button(p, 'A동 4층').click(); await text(p, 'A동 · 4층').waitFor(); await text(p, '검사 실내: bldg_A 4층').waitFor();
     assert.equal(await toggle(p).count(), 0);
     await button(p, '휠체어').click(); assert.equal(await button(p, '휠체어').getAttribute('aria-selected'), 'true'); await text(p, '검사 경로 좌표').waitFor();
-    await tab(p, '논술').click(); await button(p, '고사장 상세 보기').first().click(); await handoffSearch(p, '가상 시험관 가상 301호');
+    await tab(p, '논술').click(); await button(p, '고사장 상세 보기').first().click(); await handoffSearch(p, '가상 시험관 가상 301호', '고사장 길찾기');
     await text(p, '실제 캠퍼스 길 데이터가 아직 없습니다').waitFor();
   });
   await scenario('intercepted public server rows appear in existing tabs and photos reach the map', async (p) => {
     await text(p, '서버 공개 사진 1장을 읽었습니다').waitFor();
-    await tab(p, '논술').click(); await text(p, '검사 서버 논술').waitFor(); await text(p, '서버 공개 데이터를 표시합니다').waitFor();
+    await tab(p, '논술').click(); await text(p, '검사 서버 논술').waitFor(); await absent(text(p, '예시 정보 안내'));
     assert.equal(await text(p, '차기 시즌 프로토타입').count(), 0);
-    await button(p, '고사장 상세 보기').click(); await handoffSearch(p, '검사 고사관 101호');
+    await button(p, '고사장 상세 보기').click(); await handoffSearch(p, '검사 고사관 101호', '고사장 길찾기');
     await tab(p, '축제').click(); await text(p, '검사 서버 출연진').waitFor(); await text(p, '검사 서버 부스').waitFor();
     await button(p, '부스 상세 보기').click(); await handoffSearch(p, '검사 축제관');
     await tab(p, '학교행사').click(); await text(p, '검사 서버 행사').waitFor(); await button(p, '행사 상세 보기').click(); await handoffSearch(p, '검사 행사관');
@@ -373,20 +431,49 @@ try {
     await tab(p, '학교행사').click(); await text(p, '서버에 공개된 학교행사가 없습니다').waitFor();
     assert.equal(await text(p, '가상 입학설명회').count(), 0);
   }, undefined, 'empty');
+  await scenario('essay published rows and empty states', async (p) => {
+    await tab(p, '논술').click(); await text(p, '검사 서버 논술').waitFor();
+    await absent(text(p, '예시 정보 안내'));
+    await button(p, '고사장 상세 보기').click();
+    await absent(text(p, '예시'));
+    await handoffSearch(p, '검사 고사관 101호', '고사장 길찾기');
+  }, undefined, 'live');
+  await scenario('essay empty public content', async (p) => {
+    await tab(p, '논술').click(); await text(p, '서버에 공개된 논술 일정이 없습니다').waitFor();
+    await absent(text(p, '예시 정보 안내'));
+    await absent(button(p, '고사장 상세 보기'));
+  }, undefined, 'empty');
   await scenario('failed public reads show explicit demo fallback and remain retryable', async (p) => {
-    await text(p, '사진 서버에 연결하지 못했습니다').waitFor(); await tab(p, '논술').click();
-    await text(p, '서버에 연결하지 못해 시연용 데이터를 표시합니다').waitFor(); await text(p, '가상 인문계열 오전').waitFor();
-    await button(p, '서버 다시 조회').click(); await text(p, '서버에 연결하지 못해 시연용 데이터를 표시합니다').waitFor();
-    assert.equal(await text(p, '서버 공개 데이터를 표시합니다').count(), 0);
+    await tab(p, '논술').click();
+    await text(p, '예시 정보 안내').waitFor(); await text(p, '가상 인문계열 오전').waitFor();
+    const notice = p.getByText(/서버에 연결하지 못해 예시 정보를 표시합니다/);
+    assert.equal(await notice.count(), 1);
+    assert.equal((await notice.textContent()).match(/서버에 연결/g)?.length, 1);
+    await button(p, '다시 불러오기').click();
+    const loading = button(p, '불러오는 중…');
+    await loading.waitFor(); assert.equal(await loading.isDisabled(), true);
+    await button(p, '다시 불러오기').waitFor(); assert.equal(await notice.count(), 1);
   }, undefined, 'offline');
+  await scenario('essay retry replaces examples and coalesces rapid taps', async (p) => {
+    await tab(p, '논술').click(); await text(p, '예시 정보 안내').waitFor();
+    let requests = 0;
+    p.on('request', (request) => {
+      if (request.method() === 'GET' && new URL(request.url()).pathname === '/rest/v1/essay_sessions') requests++;
+    });
+    await button(p, '다시 불러오기').evaluate((element) => { element.click(); element.click(); });
+    const loading = button(p, '불러오는 중…');
+    await loading.waitFor(); assert.equal(await loading.isDisabled(), true);
+    await text(p, '검사 서버 논술').waitFor(); await absent(text(p, '예시 정보 안내'));
+    assert.equal(requests, 1);
+  }, undefined, 'retry');
   await scenario('photo outage does not replace successful public content with demo data', async (p) => {
     await text(p, '사진 서버에 연결하지 못했습니다').waitFor(); await tab(p, '논술').click(); await text(p, '검사 서버 논술').waitFor();
-    await text(p, '서버 공개 데이터를 표시합니다').waitFor();
+    await absent(text(p, '예시 정보 안내'));
   }, undefined, 'photo-error');
   await scenario('cross-tab destination clears a pending map selection', async (p) => {
     await button(p, '길찾기').click(); await button(p, /^출발:/).click(); await button(p, '지도에서 출발 선택').click(); await button(p, '지도 선택 취소').waitFor();
     await tab(p, '논술').click(); await button(p, '고사장 상세 보기').first().click();
-    await handoffSearch(p, '가상 시험관 가상 301호');
+    await handoffSearch(p, '가상 시험관 가상 301호', '고사장 길찾기');
     assert.equal(await button(p, '지도 선택 취소').count(), 0);
     await button(p, '출발: 검색해서 선택해 주세요').waitFor();
     await button(p, '도착: 검색해서 선택해 주세요').waitFor();
@@ -394,7 +481,7 @@ try {
   });
   await scenario('nonexistent server destination never becomes an engine endpoint', async (p) => {
     await tab(p, '논술').click(); await button(p, '고사장 상세 보기').click();
-    await handoffSearch(p, '검사 고사관 101호');
+    await handoffSearch(p, '검사 고사관 101호', '고사장 길찾기');
     await text(p, '연결된 지도 지점이 아직 없습니다').waitFor();
     await button(p, '도착: 검색해서 선택해 주세요').waitFor();
     assert.equal(await button(p, '길찾기').isDisabled(), true);
@@ -925,6 +1012,30 @@ try {
     assert.equal(await sheet.locator('img').count(), 0);
     await button(p, '닫기').click(); await text(p, '시트 닫힘').waitFor();
   });
+  for (const size of [{ width: 320, height: 568, fontScale: 1.6 }, { width: 360, height: 800 }, { width: 393, height: 852 }, { width: 412, height: 915 }]) {
+    await scenario(`essay layout ${size.width}dp font ${size.fontScale ?? 1}`, async (p) => {
+      if (size.fontScale) await p.evaluate((scale) => { window.__campoFontScale = scale; window.dispatchEvent(new Event('resize')); }, size.fontScale);
+      await tab(p, '논술').click();
+      await button(p, '고사장 상세 보기').first().click();
+      const backButton = button(p, '시험 목록으로');
+      assert.ok((await backButton.boundingBox()).y >= 0);
+      const route = button(p, '고사장 길찾기');
+      const star = button(p, '즐겨찾기 추가');
+      const routeBox = await route.boundingBox();
+      const starBox = await star.boundingBox();
+      assert.ok(routeBox.height >= 44 && starBox.height >= 44 && starBox.width >= 44);
+      if (size.width < 380 || size.fontScale) assert.ok(starBox.y >= routeBox.y + routeBox.height);
+      else assert.equal(starBox.y, routeBox.y);
+      const last = p.getByRole('checkbox', { name: /고사실·준비물 확인/ });
+      await last.click(); await checked(last, true);
+      const geometry = await p.evaluate(() => {
+        const finalRow = [...document.querySelectorAll('[role=checkbox]')].at(-1).getBoundingClientRect();
+        const tabBar = document.querySelector('[role=tab]').getBoundingClientRect();
+        return { bottom: finalRow.bottom, tabTop: tabBar.top, bodyWidth: document.body.scrollWidth };
+      });
+      assert.ok(geometry.bottom <= geometry.tabTop && geometry.bodyWidth <= size.width, JSON.stringify(geometry));
+    }, size);
+  }
   for (const size of [{ width: 320, height: 568 }, { width: 390, height: 844 }, { width: 430, height: 932 }, { width: 1024, height: 1366 }, { width: 320, height: 568, fontScale: 1.6 }]) {
     await scenario(`layout ${size.width}x${size.height} font ${size.fontScale ?? 1}`, async (p) => {
       if (size.fontScale) await p.evaluate((scale) => { window.__campoFontScale = scale; window.dispatchEvent(new Event('resize')); }, size.fontScale);

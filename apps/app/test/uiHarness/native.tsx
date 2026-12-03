@@ -20,6 +20,7 @@ const flatten = (style: any): CSSProperties => {
 };
 export const css = (style: any): CSSProperties => ({ minWidth: 0, ...flatten(typeof style === 'function' ? style({ pressed: false }) : style) });
 const aria = (p: Props) => ({ role: p.accessibilityRole === 'header' ? 'heading' : p.accessibilityRole, 'aria-label': p.accessibilityLabel,
+  'aria-valuemin': p.accessibilityValue?.min, 'aria-valuemax': p.accessibilityValue?.max, 'aria-valuenow': p.accessibilityValue?.now,
   'aria-selected': p.accessibilityState?.selected, 'aria-checked': p.accessibilityState?.checked, 'aria-expanded': p.accessibilityState?.expanded, 'aria-disabled': p.disabled || p.accessibilityState?.disabled });
 /** onLayout is reported only on pages that opt in (campusMap.html), so the app screens keep their current sizing. */
 function LayoutView(p: Props) {

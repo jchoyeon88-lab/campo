@@ -1,8 +1,17 @@
 import { createElement, type ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it, vi } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
 // Use the existing root renderer and React together. This installs nothing and avoids native modules in Node.
+const assetRequire = await vi.hoisted(async () => {
+  const { createRequire } = await import('node:module');
+  return createRequire(import.meta.url);
+});
 const pressHandlers = vi.hoisted(() => new Map<string, () => void>());
+// Metro loads PNGs as opaque resource IDs. Keep Node from parsing the binary as JS.
+vi.hoisted(() => {
+  assetRequire.extensions['.png'] = (module) => { module.exports = 1; };
+});
+afterAll(() => { delete assetRequire.extensions['.png']; });
 vi.mock('react', async () => {
   const { createRequire } = await import('node:module');
   return createRequire(new URL('../../../package.json', import.meta.url))('react');
@@ -33,6 +42,7 @@ vi.mock('react-native-safe-area-context', async () => {
   return { SafeAreaView: ({ children }: { children: ReactNode }) => createElement('div', null, children) };
 });
 vi.mock('expo-location', () => ({ getForegroundPermissionsAsync: vi.fn(), requestForegroundPermissionsAsync: vi.fn() }));
+vi.mock('expo-image', () => ({ Image: () => null }));
 vi.mock('expo-sensors', () => ({ Barometer: {} }));
 vi.mock('expo-constants', () => ({ default: { expoConfig: { version: '0.1.0' } } }));
 vi.mock('../src/features/map/MapCanvas.tsx', () => ({ MapCanvas: () => createElement('div', null, '지도 렌더링은 실기기 검증 대상입니다') }));
@@ -103,7 +113,7 @@ describe('A screen rendering with mocked native views (not device tests)', () =>
   it('always shows the essay prototype notice and both date filters', () => {
     const html = render(createElement(EssayScreen, { data: DEMO_CONTENT }));
     expect(html).toContain('예시 정보'); expect(html).not.toContain('시연'); expect(html).toContain('11/28(토)'); expect(html).toContain('11/29(일)');
-    expect(html).toContain('실제 일정'); expect(html).toContain('고사장 상세 보기');
+    expect(html).toContain('실제 시험 일정'); expect(html).toContain('고사장 상세 보기');
   });
   it('renders the festival hero, day switch, notices and the four guide views without inventing booth pins', () => {
     const html = render(createElement(FestivalScreen, { data: DEMO_CONTENT }));
