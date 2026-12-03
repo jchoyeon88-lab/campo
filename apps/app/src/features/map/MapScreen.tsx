@@ -14,7 +14,7 @@ import { useCampusRefreshing, useFestivalCampusRefreshing } from '../../hooks/us
 import { useCampusData } from '../../hooks/useCampusData.ts';
 import { useFestivalCampus } from '../../hooks/useFestivalCampus.ts';
 import { useFestivalOverlay } from '../../hooks/useFestivalOverlay.ts';
-import { drawnOverlay, festivalNodeFor, festivalOverlayFrame, festivalSearchExclusions, gateIdForName, gateIdForNodes, overlayNotice, type FestivalGateView } from '../festival/overlay.ts';
+import { drawnOverlay, festivalNodeFor, festivalOverlayFrame, festivalSearchExclusions, gateIdForRoute, hidesSelectedPin, overlayNotice, type FestivalGateView } from '../festival/overlay.ts';
 import { campusScopeOf } from '../../campus/scope.ts';
 import { useCampusAutoRefresh } from './useCampusAutoRefresh.ts';
 import { useCampusRoute } from '../../hooks/useCampusRoute.ts';
@@ -217,10 +217,13 @@ export function MapScreen({ active = true, photoCatalog = EMPTY_PHOTO_CATALOG, p
   // 초안(draft: true)을 감추는 설정이면 overlayDrawn이 null이라 지도·검색에서 모두 빠진다.
   const festivalLive = demo === 'none' && festivalOn;
   const overlayDrawn = drawnOverlay(overlayState);
-  // 고른 게이트: 지도에서 누른 게이트, 없으면 지금 경로의 출발·도착 지점이 가리키는 게이트(게이트로 길찾기·대기열 동선).
-  const selectedGateId = useMemo(() => (festivalLive ? gateFocus ?? gateIdForNodes(overlayDrawn, [to?.id, from?.id]) ?? gateIdForName(overlayDrawn, [to?.name, from?.name]) : null), [festivalLive, gateFocus, overlayDrawn, to?.id, from?.id, to?.name, from?.name]);
+  // 고른 게이트: 지도에서 누른 게이트, 없으면 출발·도착이 게이트나 그 대기열 지점 자체일 때 그 게이트(게이트로 길찾기·대기열 동선).
+  // 부스·무대는 가장 가까운 보행 지점으로 길을 찾으므로 그 지점이 게이트 지점이어도 게이트를 고른 것이 아니다(gateIdForRoute).
+  const selectedGateId = useMemo(() => (festivalLive ? gateFocus ?? gateIdForRoute(overlayDrawn, [to, from]) : null), [festivalLive, gateFocus, overlayDrawn, to, from]);
   const festivalFrame = useMemo(() => (festivalLive ? festivalOverlayFrame(overlayDrawn, selectedGateId) : null), [festivalLive, overlayDrawn, selectedGateId]);
   const festivalView = useMemo(() => (festivalLive && overlayDrawn ? { overlay: overlayDrawn, selectedGateId, draft: overlayState.draft } : null), [festivalLive, overlayDrawn, selectedGateId, overlayState.draft]);
+  // 게이트를 눌렀거나 고른 장소가 게이트·대기열 지점이면 선택 핀(남색 원)을 그리지 않는다: 게이트 원·이름표와 겹쳐 검은 점처럼 보인다.
+  const hideSelectedPin = useMemo(() => hidesSelectedPin(festivalLive ? overlayDrawn : null, gateFocus, selected?.id), [festivalLive, overlayDrawn, gateFocus, selected?.id]);
   // 지도 검색 분리: 축제 시즌 스위치가 꺼져 있으면 게이트·대기열 시작 지점은 검색되지 않는다.
   const searchExclusions = useMemo(() => festivalSearchExclusions(overlayDrawn), [overlayDrawn]);
   const festivalStatus = festivalLive ? overlayNotice(overlayState) : null;
@@ -303,7 +306,10 @@ export function MapScreen({ active = true, photoCatalog = EMPTY_PHOTO_CATALOG, p
     const wanted = festivalNode && festivalNode !== target.nodeId ? { ...target, nodeId: festivalNode } : target;
     const { destination: resolved, start, missingFlow } = planIntent(runtime, wanted);
     if (resolved.kind === 'selected' && !missingFlow) {
-      setTo(resolved.place);
+      // 부스·무대처럼 가까운 보행 지점으로 대신 찾은 목적지는 그 지점의 이름(예: 게이트) 대신 고른 장소 이름으로 보인다.
+      // 게이트 강조도 이 이름으로 판정한다(gateIdForRoute: 부스 이름이면 게이트를 고르지 않는다).
+      const snapped = festivalNode !== null && festivalNode !== target.nodeId;
+      setTo(snapped ? { ...resolved.place, name: target.name } : resolved.place);
       if (start) setFrom(start);
       // 출발지가 정해져 있으면(대기열 시작 지점, 또는 앞서 고른 출발지) 길찾기를 바로 시작한다.
       const origin = start ?? from;
@@ -867,7 +873,7 @@ export function MapScreen({ active = true, photoCatalog = EMPTY_PHOTO_CATALOG, p
     <View style={st.mapArea}>
       <MapCanvas center={data.campus?.center ?? { lat: 37.5572, lng: 127.045 }} label={demo !== 'none' ? '가상 시험 캠퍼스' : building?.name ?? '한양대학교 서울캠퍼스'} route={shownRoute} from={from} to={to} places={scopePlaces} graph={data.graph} buildingId={buildingId} level={level}
         position={safePosition(navOn && sensors.running ? gps.position : myLocation)} flow={flow}
-        focus={focus} selected={screen === 'home' ? selected : null} fitPadding={{ top: fitTop, bottom: 48, left: 36, right: 36 }}
+        focus={focus} selected={screen === 'home' ? selected : null} hideSelectedPin={hideSelectedPin} fitPadding={{ top: fitTop, bottom: 48, left: 36, right: 36 }}
         photoSpots={shownPhotos.photoSpots} onPhotoSpot={showSpot} stepGroups={shownPhotos.stepGroups} onStepGroup={tapStepGroup}
         preview={screen === 'pick' ? null : screen === 'nav' ? preview ?? (shownPhotos.autoPreview ? navPreview : null) : preview} onOpenPreview={openRoadview}
         stepFocus={screen === 'nav' ? stepFocus : null} threeD={threeD}

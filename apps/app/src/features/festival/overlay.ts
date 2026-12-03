@@ -72,10 +72,13 @@ export function overlayNotice(state: FestivalOverlayState): string | null {
 
 /* ---------- 저채도(비선택) 색 ---------- */
 
-/** 저채도 색의 채도 비율(1 = 원색, 0 = 회색). */
-export const DIM_SATURATION = 0.24;
-/** 저채도 색을 흰색 쪽으로 섞는 비율(지도 배경 위에서 줄이 읽히게). */
-export const DIM_LIGHTEN = 0.18;
+/**
+ * 저채도 색의 채도 비율(1 = 원색, 0 = 회색). 고르지 않은 게이트는 거의 회색 잔상으로만 남긴다
+ * (게이트끼리 아주 옅은 색 기운만 남아 서로 구분은 된다).
+ */
+export const DIM_SATURATION = 0.06;
+/** 저채도 색을 흰색 쪽으로 섞는 비율(지도 배경 위에서 회색 잔상이 너무 진하지 않게). */
+export const DIM_LIGHTEN = 0.22;
 
 const clamp255 = (value: number) => Math.max(0, Math.min(255, Math.round(value)));
 const hex2 = (value: number) => value.toString(16).padStart(2, '0').toUpperCase();
@@ -251,6 +254,54 @@ export function gateIdForNodes(overlay: FestivalOverlay | null, nodeIds: readonl
   return null;
 }
 
+/** 경로의 출발·도착 한쪽(고른 장소의 지도 지점 id와 이름). */
+export interface GateEndpoint {
+  id?: string | null;
+  name?: string | null;
+}
+
+/** 대기열 이름("보라 대기열", "신소재공학관·박물관 쪽 대기열", "프렌즈존 GATE C 대기열")으로 그 대기열의 게이트를 찾는다. */
+export function gateIdForQueueName(overlay: FestivalOverlay | null, name: string | null | undefined): string | null {
+  if (!overlay || !name) return null;
+  const key = (text: string) => text.replace(/\s+/g, '').toLowerCase();
+  const wanted = key(name);
+  if (wanted === '') return null;
+  for (const queue of overlay.queues) {
+    const gate = overlay.gates.find((item) => item.id === queue.gate_id);
+    const names = [
+      queue.label,
+      queue.color_name ? `${queue.color_name} 대기열` : null,
+      gate ? `${gate.label} 대기열` : null,
+      gate?.zone ? `${gate.zone} ${gate.label} 대기열` : null,
+    ];
+    if (names.some((item) => typeof item === 'string' && key(item) === wanted)) return queue.gate_id;
+  }
+  return null;
+}
+
+/**
+ * 지금 경로가 강조할 게이트. 출발·도착(앞에 둔 것부터)이 **게이트나 그 대기열 지점 자체**일 때만 그 게이트를 돌려준다.
+ *
+ * - 이름이 축제 부스·무대·장소(게이트가 아닌 것)를 가리키면 그 끝은 보지 않는다. 지점이 없는 부스·무대는 가장 가까운
+ *   바깥 보행 지점으로 길을 찾는데(festivalNodeFor), 그 지점이 하필 게이트·대기열 지점이어도 게이트를 고른 것이 아니다.
+ * - 이름이 게이트("GATE C", "한양존 GATE A")·대기열("보라 대기열")이면 그 게이트.
+ * - 그 밖에는 지점 id가 게이트 지점·대기열 시작/도착 지점일 때 그 게이트(지도에서 게이트 점을 고른 경우 등).
+ * - 일반 건물·장소는 null — 모든 게이트·대기열이 원래 색으로 보인다.
+ */
+export function gateIdForRoute(overlay: FestivalOverlay | null, endpoints: readonly (GateEndpoint | null | undefined)[]): string | null {
+  if (!overlay) return null;
+  for (const endpoint of endpoints) {
+    if (!endpoint) continue;
+    const found = findFestivalPlace(overlay, endpoint.name);
+    if (found && found.kind !== 'gate') continue;
+    const byName = gateIdForName(overlay, [endpoint.name]) ?? gateIdForQueueName(overlay, endpoint.name);
+    if (byName) return byName;
+    const byNode = gateIdForNodes(overlay, [endpoint.id]);
+    if (byNode) return byNode;
+  }
+  return null;
+}
+
 /** 오버레이가 가리키는 지도 지점(게이트·대기열 시작/도착) — 축제 때만 뜻이 있는 지점 id들. */
 export function festivalOnlyPlaceIds(overlay: FestivalOverlay | null): ReadonlySet<string> {
   const ids = new Set<string>();
@@ -261,6 +312,16 @@ export function festivalOnlyPlaceIds(overlay: FestivalOverlay | null): ReadonlyS
     if (typeof queue.to_node_id === 'string') ids.add(queue.to_node_id);
   }
   return ids;
+}
+
+/**
+ * 선택 장소 핀(남색 원 + 흰 점)을 감출까. 축제 오버레이가 그려진 상태에서 지도의 게이트를 눌렀거나(`gateFocus`), 고른 장소가
+ * 게이트·대기열 지점이면 감춘다: 핀이 게이트 원·이름표와 정확히 겹쳐 검은 점처럼 보인다. 다른 장소는 핀을 그대로 그린다.
+ */
+export function hidesSelectedPin(overlay: FestivalOverlay | null, gateFocus: string | null, selectedId: string | null | undefined): boolean {
+  if (!overlay) return false;
+  if (gateFocus !== null) return true;
+  return typeof selectedId === 'string' && festivalOnlyPlaceIds(overlay).has(selectedId);
 }
 
 /**

@@ -288,9 +288,9 @@ describe('지도 레이어(색·점선·폭)', () => {
     expect(FESTIVAL_FILTERS.queueDot).toEqual(['==', ['get', 'layer'], 'festival-queue-dot']);
     expect(FESTIVAL_FILTERS.booth).toEqual(['==', ['get', 'layer'], 'festival-booth']);
     expect(FESTIVAL_FILTERS.gate).toEqual(['==', ['get', 'layer'], 'festival-gate']);
-    // 고른 줄은 불투명(0.9), 나머지는 반투명(0.32) — 줄이 한눈에 구분된다.
+    // 고른 줄은 불투명(0.9), 나머지는 회색 잔상(0.26) — 줄이 한눈에 구분된다.
     expect(JSON.stringify(paints.queueLine)).toContain('0.9');
-    expect(JSON.stringify(paints.queueLine)).toContain('0.32');
+    expect(JSON.stringify(paints.queueLine)).toContain('0.26');
   });
 
   it('지도 스타일 조각으로 유효하다(배율 식·dim 식 포함, MapLibre가 레이어를 받아들인다)', () => {
