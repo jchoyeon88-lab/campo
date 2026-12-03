@@ -60,26 +60,36 @@ describe('메인 지도 `축제` 토글', () => {
   it('부스 블록을 누르면 부스 시트를 연다', () => {
     expect(MAP_SCREEN).toContain('onFestivalBooth={tapBooth}');
     expect(MAP_SCREEN).toContain('<BoothSheet boothId={boothFocus}');
-    expect(CAMPUS_MAP).toContain("const boothId = properties?.['booth_id'];");
+    expect(CAMPUS_MAP).toContain('festivalPressTarget(event.nativeEvent.features[0]?.properties)');
   });
 });
 
 describe('축제 오버레이 레이어 순서(건물·길·경로선 위)', () => {
   const at = (id: string) => CAMPUS_MAP.indexOf(`id="${id}"`);
-  it('축제 소스는 늘 마운트되는 3D·실내 바탕 뒤, 경로·안내선 뒤에 놓이고 건물 이름·장소 점보다 앞에 놓인다', () => {
+  it('축제 소스는 3D·실내 바탕과 경로·안내선 뒤에 놓이고 건물 이름·장소 점보다 앞에 놓인다', () => {
     expect(at('app-festival')).toBeGreaterThan(at('app-3d-links'));
     expect(at('app-festival')).toBeGreaterThan(at('app-route'));
     expect(at('app-festival')).toBeGreaterThan(at('app-nav-step'));
     expect(at('app-festival')).toBeLessThan(at('app-places'));
   });
 
-  it('나중에 마운트되는 건물·경로 레이어는 beforeId로 축제 오버레이 아래에 끼운다', () => {
-    for (const id of ['app-mapped-building-fill', 'app-mapped-building-line', 'app-marked-building-line', 'app-route-outline', 'app-route-line',
-      'app-route-highlight-line', 'app-route-connector-line', 'app-floor-route', 'app-nav-step-line', 'app-3d-outline-line']) {
-      const line = CAMPUS_MAP.split('\n').find((l) => l.includes(`<Layer id="${id}"`))!;
-      expect([id, line.includes('beforeId={FESTIVAL_BOTTOM}')]).toEqual([id, true]);
+  it('건물·길·경로·안내 레이어는 조건부로 마운트하지 않고 늘 마운트한다(나중에 마운트된 레이어가 위로 올라가 경로선·축제 줄을 덮지 않게)', () => {
+    for (const id of ['app-outdoor-plazas', 'app-outdoor-ways', 'app-mapped-buildings', 'app-marked-building', 'app-3d-outlines', 'app-route-connectors',
+      'app-route', 'app-route-highlight', 'app-indoor', 'app-nav-step', 'app-festival', 'app-building-names', 'app-places']) {
+      const line = CAMPUS_MAP.split('\n').find((l) => l.includes(`<GeoJSONSource id="${id}"`))!;
+      expect([id, line.trimStart().startsWith('<GeoJSONSource')]).toEqual([id, true]);
     }
-    expect(CAMPUS_MAP).toContain("export const FESTIVAL_BOTTOM = 'app-festival-booth';");
+    // 순서는 JSX 순서 그대로: 바닥(길·건물) → 경로·안내선 → 축제 → 건물 이름 → 장소 점.
+    expect(at('app-outdoor-plazas')).toBeLessThan(at('app-mapped-buildings'));
+    expect(at('app-mapped-buildings')).toBeLessThan(at('app-route'));
+    expect(at('app-route')).toBeLessThan(at('app-route-highlight'));
+    expect(at('app-route-highlight')).toBeLessThan(at('app-nav-step'));
+    expect(at('app-building-names')).toBeGreaterThan(at('app-festival'));
+    // beforeId는 줌 단계마다 생기고 없어지는 건물 이름 레이어만 쓴다(늘 마운트된 장소 점 아래).
+    expect(CAMPUS_MAP.match(/beforeId=/g)).toHaveLength(1);
+    expect(CAMPUS_MAP).toContain('beforeId={NAMES_BELOW}');
+    expect(CAMPUS_MAP).toContain("export const NAMES_BELOW = 'app-place-dots';");
+    expect(CAMPUS_MAP).not.toContain('FESTIVAL_BOTTOM');
   });
 });
 

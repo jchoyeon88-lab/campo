@@ -9,7 +9,7 @@ import { validLngLat, validLngLatTuple } from './markerCoords.ts';
 import { compassState, coordinateBounds, outsideMask, routeBounds, routeConnectors, routeLine } from './model.ts';
 import { floorLines } from './indoor.ts';
 import { outdoorLines, outdoorPlazas } from './outdoor.ts';
-import { festivalLayerPaints, FESTIVAL_FILTERS, NO_FESTIVAL_FEATURES } from './festivalLayers.ts';
+import { festivalLayerPaints, festivalPressTarget, FESTIVAL_FILTERS, NO_FESTIVAL_FEATURES } from './festivalLayers.ts';
 import { festivalOverlayFrame } from '../festival/overlay.ts';
 import { Image } from 'expo-image';
 import type { MapProps, RoadviewPreview } from './mapTypes.ts';
@@ -24,8 +24,8 @@ import { FacilityIcon, MapLabel } from './MapGlyphs.tsx';
 import { theme as t } from '../../ui/theme.ts';
 import { WAY_WIDTH } from '../../map/wayWidth.ts';
 export { WAY_WIDTH };
-/** 축제 오버레이의 맨 아래 레이어. 나중에 마운트되는 건물·경로 레이어를 이 아래에 끼워 축제 오버레이가 늘 위에 보이게 한다. */
-export const FESTIVAL_BOTTOM = 'app-festival-booth';
+/** 건물 이름 레이어(줌 단계마다 하나, 데이터에 따라 생기고 없어진다)는 늘 마운트된 장소 점 레이어 바로 아래에 끼운다. */
+export const NAMES_BELOW = 'app-place-dots';
 /**
  * Public entry. Callbacks from the screen are usually inline arrows, so this thin wrapper hands the memoised map stable
  * proxies (reading the latest callback from a ref) and value-stable center/padding. A screen re-render that changes no map
@@ -157,14 +157,15 @@ const CampusMapView = memo(function CampusMapView({ center, label, route, from, 
     const place = pressData.current.places.find((p) => p.id === id);
     if (place) { event.stopPropagation(); onPlace(place); }
   }, [onPlace]);
-  /** 축제 게이트(또는 그 대기열 줄)를 누르면 그 게이트를 고른다(다른 게이트 줄은 저채도·반투명). */
+  /**
+   * 부스 블록을 누르면 그 부스의 날짜별 정보 시트를 열고, 게이트(또는 그 대기열 줄)를 누르면 그 게이트를 고른다(다른 게이트 줄은
+   * 저채도·반투명). 부스 Feature에도 `gate_id`가 붙으므로 부스를 먼저 본다(festivalPressTarget).
+   */
   const onFestivalPress = useCallback((event: FeaturePressEvent) => {
-    const properties = event.nativeEvent.features[0]?.properties;
-    const gateId = properties?.['gate_id'];
-    if (typeof gateId === 'string' && gateId !== '') { event.stopPropagation(); onFestivalGate?.(gateId); return; }
-    // 부스 블록을 누르면 그 부스의 날짜별 정보 시트를 연다.
-    const boothId = properties?.['booth_id'];
-    if (typeof boothId === 'string' && boothId !== '') { event.stopPropagation(); onFestivalBooth?.(boothId); }
+    const target = festivalPressTarget(event.nativeEvent.features[0]?.properties);
+    if (!target) return;
+    event.stopPropagation();
+    if (target.kind === 'booth') onFestivalBooth?.(target.id); else onFestivalGate?.(target.id);
   }, [onFestivalGate, onFestivalBooth]);
   // Photo pins are React Native markers (PhotoPinMarker): the pin is drawn and tapped there (a Pressable, which a pan never
   // fires). A tap marks the time, and a map tap that the same touch also produced is ignored, so it cannot close the bubble
@@ -251,29 +252,23 @@ const CampusMapView = memo(function CampusMapView({ center, label, route, from, 
       onDidFinishLoadingMap={onLoaded} onDidFailLoadingMap={onFailed}>
       <Camera ref={camera} initialViewState={{ center: [center.lng, center.lat], zoom: 16 }}
         maxBounds={CAMPUS_MAX_BOUNDS} minZoom={CAMPUS_MIN_ZOOM} maxZoom={CAMPUS_MAX_ZOOM} />
-      {buildingId === null && <GeoJSONSource id="app-outdoor-plazas" data={wayAreas}>
+      {/* Layer order = this order, bottom → top, on every frame. MapLibre adds a layer on top of the style when it mounts, so a
+          layer that mounted later (leaving a building's floors, a route, building highlight) was drawn over everything mounted
+          before it: walk areas covered the route and the festival queues. Every source and layer below is therefore mounted
+          once, from the first frame, and only its data changes (EMPTY when unused); nothing relies on mount timing or beforeId.
+          Map ground (walk areas, ways, indoor veil, floor outline, 3D glass, mapped buildings) → route and guidance lines →
+          festival overlay → building names → place dots; the RN markers sit above all of them. The base style has no 3D
+          (fill-extrusion) layers; the only extrusions are the 3D 보기 glass here, and the 2D lines after them draw over it. */}
+      <GeoJSONSource id="app-outdoor-plazas" data={buildingId === null ? wayAreas : EMPTY}>
         <Layer id="app-outdoor-plaza-fill" type="fill" paint={P.plazaFill} />
         <Layer id="app-outdoor-plaza-line" type="line" paint={P.plazaLine} layout={ROUND_JOIN} />
-      </GeoJSONSource>}
-      {buildingId === null && <GeoJSONSource id="app-outdoor-ways" data={wayLines}>
+      </GeoJSONSource>
+      <GeoJSONSource id="app-outdoor-ways" data={buildingId === null ? wayLines : EMPTY}>
         <Layer id="app-outdoor-way-walk" type="line" filter={F.walk} paint={P.walk} layout={ROUND} />
         <Layer id="app-outdoor-way-ramp" type="line" filter={F.ramp} paint={P.ramp} layout={ROUND} />
         <Layer id="app-outdoor-way-stairs" type="line" filter={F.stairs} paint={P.stairs} layout={ROUND} />
         <Layer id="app-outdoor-way-stairs-ticks" type="line" filter={F.stairs} paint={P.stairTicks} layout={ROUND_JOIN} />
-      </GeoJSONSource>}
-      {/* Mapped buildings stay tappable everywhere (an all but invisible fill: an opacity of 0 may not be rendered, and so not hit);
-          only the building whose floor picker is open is drawn, with a strong border and fill. */}
-      {shapes.features.length > 0 && <GeoJSONSource id="app-mapped-buildings" data={shapes} hitbox={HITBOX} onPress={onBuildingShape}>
-        <Layer id="app-mapped-building-fill" type="fill" paint={P.mappedFill} beforeId={FESTIVAL_BOTTOM} />
-        <Layer id="app-mapped-building-line" type="line" filter={F.picked} paint={P.mappedLine} layout={ROUND_JOIN} beforeId={FESTIVAL_BOTTOM} />
-      </GeoJSONSource>}
-      {marked.features.length > 0 && <GeoJSONSource id="app-marked-building" data={marked}>
-        <Layer id="app-marked-building-line" type="line" paint={P.markedLine} beforeId={FESTIVAL_BOTTOM} />
-      </GeoJSONSource>}
-      {/* Layer order. MapLibre adds a layer on top when it is mounted, whatever its place here, so the indoor veil, the floor
-          outline and the 3D glass are always mounted (empty when unused) and keep this order from the first frame; the route,
-          indoor network and step lines mount later and so always draw over the glass (2D layers after a fill-extrusion paint
-          over it), and the RN markers sit above all of them. */}
+      </GeoJSONSource>
       <GeoJSONSource id="app-indoor-mask" data={mask ?? EMPTY}><Layer id="app-indoor-mask-fill" type="fill" paint={P.mask} /></GeoJSONSource>
       <GeoJSONSource id="app-building-outline" data={outline ?? EMPTY}><Layer id="app-building-fill" type="fill" paint={threeD ? P.buildingFill3d : P.buildingFill} /><Layer id="app-building-border" type="line" paint={P.buildingBorder} /></GeoJSONSource>
       {/* 3D 보기: glass floors. Faint slabs (two tiers: the floor just above, then fainter), dark rims along each slab's top and
@@ -289,30 +284,38 @@ const CampusMapView = memo(function CampusMapView({ center, label, route, from, 
       <GeoJSONSource id="app-3d-links" data={stack?.links ?? EMPTY}>
         <Layer id="app-3d-link-lines" type="fill-extrusion" paint={P.links} />
       </GeoJSONSource>
-      {stack && stack.outlines.features.length > 0 && <GeoJSONSource id="app-3d-outlines" data={stack.outlines}>
-        <Layer id="app-3d-outline-line" type="line" paint={P.stackOutline} layout={ROUND_JOIN} beforeId={FESTIVAL_BOTTOM} />
-      </GeoJSONSource>}
-      {buildingId === null && connectors.features.length > 0 && <GeoJSONSource id="app-route-connectors" data={connectors}>
-        <Layer id="app-route-connector-line" type="line" paint={P.connector} layout={ROUND} beforeId={FESTIVAL_BOTTOM} />
-      </GeoJSONSource>}
-      {line && buildingId === null && <GeoJSONSource id="app-route" data={line}>
-        <Layer id="app-route-outline" type="line" paint={P.routeOutline} layout={ROUND} beforeId={FESTIVAL_BOTTOM} />
-        <Layer id="app-route-line" type="line" paint={routePaint} layout={ROUND} beforeId={FESTIVAL_BOTTOM} />
-      </GeoJSONSource>}
-      {highlightLine && buildingId === null && <GeoJSONSource id="app-route-highlight" data={highlightLine}>
-        <Layer id="app-route-highlight-outline" type="line" paint={P.highlightOutline} layout={ROUND} beforeId={FESTIVAL_BOTTOM} />
-        <Layer id="app-route-highlight-line" type="line" paint={P.highlightLine} layout={ROUND} beforeId={FESTIVAL_BOTTOM} />
-      </GeoJSONSource>}
-      {buildingId !== null && <GeoJSONSource id="app-indoor" data={indoor}>
-        <Layer id="app-floor-network" type="line" filter={F.offRoute} paint={P.floorNetwork} beforeId={FESTIVAL_BOTTOM} />
-        <Layer id="app-floor-route" type="line" filter={F.onRoute} paint={floorRoutePaint} beforeId={FESTIVAL_BOTTOM} />
-      </GeoJSONSource>}
-      {stepLine && <GeoJSONSource id="app-nav-step" data={stepLine}>
-        <Layer id="app-nav-step-outline" type="line" paint={P.stepOutline} layout={ROUND} beforeId={FESTIVAL_BOTTOM} />
-        <Layer id="app-nav-step-line" type="line" paint={P.stepLine} layout={ROUND} beforeId={FESTIVAL_BOTTOM} />
-      </GeoJSONSource>}
-      {/* 축제 오버레이(부스 블록·대기열 줄·끊긴 점선·게이트). `축제` 토글이 켜졌을 때만 자료가 있고, 건물·길·경로선 위(최상단)에 그린다.
-          늘 마운트해 두고, 나중에 마운트되는 건물·경로·안내 레이어는 beforeId로 이 아래에 끼운다(마운트 순서가 그리는 순서라서).
+      <GeoJSONSource id="app-3d-outlines" data={stack?.outlines ?? EMPTY}>
+        <Layer id="app-3d-outline-line" type="line" paint={P.stackOutline} layout={ROUND_JOIN} />
+      </GeoJSONSource>
+      {/* Mapped buildings stay tappable everywhere (an all but invisible fill: an opacity of 0 may not be rendered, and so not hit);
+          only the building whose floor picker is open is drawn, with a strong border and fill. Above the indoor veil, below the route. */}
+      <GeoJSONSource id="app-mapped-buildings" data={shapes} hitbox={HITBOX} onPress={onBuildingShape}>
+        <Layer id="app-mapped-building-fill" type="fill" paint={P.mappedFill} />
+        <Layer id="app-mapped-building-line" type="line" filter={F.picked} paint={P.mappedLine} layout={ROUND_JOIN} />
+      </GeoJSONSource>
+      <GeoJSONSource id="app-marked-building" data={marked}>
+        <Layer id="app-marked-building-line" type="line" paint={P.markedLine} />
+      </GeoJSONSource>
+      <GeoJSONSource id="app-route-connectors" data={buildingId === null ? connectors : EMPTY}>
+        <Layer id="app-route-connector-line" type="line" paint={P.connector} layout={ROUND} />
+      </GeoJSONSource>
+      <GeoJSONSource id="app-route" data={line && buildingId === null ? line : EMPTY}>
+        <Layer id="app-route-outline" type="line" paint={P.routeOutline} layout={ROUND} />
+        <Layer id="app-route-line" type="line" paint={routePaint} layout={ROUND} />
+      </GeoJSONSource>
+      <GeoJSONSource id="app-route-highlight" data={highlightLine && buildingId === null ? highlightLine : EMPTY}>
+        <Layer id="app-route-highlight-outline" type="line" paint={P.highlightOutline} layout={ROUND} />
+        <Layer id="app-route-highlight-line" type="line" paint={P.highlightLine} layout={ROUND} />
+      </GeoJSONSource>
+      <GeoJSONSource id="app-indoor" data={buildingId !== null ? indoor : EMPTY}>
+        <Layer id="app-floor-network" type="line" filter={F.offRoute} paint={P.floorNetwork} />
+        <Layer id="app-floor-route" type="line" filter={F.onRoute} paint={floorRoutePaint} />
+      </GeoJSONSource>
+      <GeoJSONSource id="app-nav-step" data={stepLine ?? EMPTY}>
+        <Layer id="app-nav-step-outline" type="line" paint={P.stepOutline} layout={ROUND} />
+        <Layer id="app-nav-step-line" type="line" paint={P.stepLine} layout={ROUND} />
+      </GeoJSONSource>
+      {/* 축제 오버레이(부스 블록·대기열 줄·끊긴 점선·게이트). `축제` 토글이 켜졌을 때만 자료가 있고, 건물·길·경로선 위에 그린다.
           건물 이름과 장소 점은 이 위에 둔다. 실내 층을 보는 동안은 비운다. */}
       <GeoJSONSource id="app-festival" data={buildingId === null && festivalFrame.collection.features.length > 0 ? festivalFrame.collection : NO_FESTIVAL_FEATURES} onPress={onFestivalPress} hitbox={FESTIVAL_HITBOX}>
         <Layer id="app-festival-booth" type="fill" filter={FESTIVAL_FILTERS.booth as unknown as FilterSpecification} paint={festivalPaints.boothFill as unknown as FillPaint} />
@@ -322,9 +325,10 @@ const CampusMapView = memo(function CampusMapView({ center, label, route, from, 
         <Layer id="app-festival-queue-dot" type="circle" filter={FESTIVAL_FILTERS.queueDot as unknown as FilterSpecification} paint={festivalPaints.queueDot as unknown as CirclePaint} />
         <Layer id="app-festival-gate" type="circle" filter={FESTIVAL_FILTERS.gate as unknown as FilterSpecification} paint={festivalPaints.gate as unknown as CirclePaint} />
       </GeoJSONSource>
-      {nameLayers.length > 0 && <GeoJSONSource id="app-building-names" data={nameData}>
-        {nameLayers.map((bucket) => <Layer key={bucket} id={`app-building-name-${bucket}`} type="symbol" minzoom={bucket} filter={['==', ['get', 'bucket'], bucket]} layout={NAME_LAYOUT} paint={NAME_PAINT} />)}
-      </GeoJSONSource>}
+      {/* One layer per zoom bucket; the set changes with the data, so each is anchored below the place dots (always mounted). */}
+      <GeoJSONSource id="app-building-names" data={nameData}>
+        {nameLayers.map((bucket) => <Layer key={bucket} id={`app-building-name-${bucket}`} type="symbol" minzoom={bucket} filter={['==', ['get', 'bucket'], bucket]} layout={NAME_LAYOUT} paint={NAME_PAINT} beforeId={NAMES_BELOW} />)}
+      </GeoJSONSource>
       <GeoJSONSource id="app-places" data={dots} onPress={onPlaceDot}>
         {/* Indoors the facility icons carry the meaning; the dots stay small as tap targets for places the icons leave out. */}
         <Layer id="app-place-dots" type="circle" paint={indoorView ? P.placeDotIndoor : P.placeDotOutdoor} />
