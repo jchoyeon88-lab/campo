@@ -140,9 +140,9 @@ export function boothsInBox(booths: readonly FestivalBooth[], a: Position, b: Po
 }
 
 /**
- * 고른 부스들을 한 줄로 맞춘다: 첫 부스(가장 왼쪽/아래, 줄 방향 기준)의 방향을 모두에게 주고, 줄 방향으로 `gapM` 간격을 두고
- * 차례로 붙인다. 줄 방향은 고른 부스 가운데들이 가장 길게 퍼진 방향(가운데가 한 점이면 첫 부스의 폭 방향)이다.
- * 각 부스의 크기는 그대로다.
+ * 고른 부스들을 한 줄로 맞춘다: 모두 줄 방향 각도로 돌리고, 줄 방향으로 `gapM` 간격을 두고 차례로 붙인다.
+ * 줄 방향은 고른 부스 가운데들이 가장 길게 퍼진 방향(가운데가 한 점이면 첫 부스의 폭 방향)이다.
+ * 각 부스의 크기는 그대로다(줄을 따르는 변이 폭이 된다).
  */
 export function alignBooths(booths: readonly FestivalBooth[], ids: readonly string[], gapM: number = BOOTH_ALIGN_GAP_M): FestivalBooth[] {
   const chosen = pick(booths, ids).map((b) => ({ booth: b, rect: boothRect(b.polygon) })).filter((x): x is { booth: FestivalBooth; rect: BoothRect } => x.rect !== null);
@@ -160,21 +160,23 @@ export function alignBooths(booths: readonly FestivalBooth[], ids: readonly stri
   const along = (c: XY) => c[0] * Math.cos(axis) + c[1] * Math.sin(axis);
   const order = chosen.map((x, i) => ({ ...x, c: centers[i]! })).sort((p, q) => along(p.c) - along(q.c));
   const first = order[0]!;
-  // 부스 폭 방향을 줄 방향에 맞춘다: 첫 부스의 폭 방향과 줄 방향이 더 가까운 쪽을 쓴다(폭·깊이 중 어느 변이 줄을 따르나).
-  const firstAngle = (first.rect.angleDeg * Math.PI) / 180;
-  const diff = Math.abs(Math.sin(firstAngle - axis));
-  const widthAlong = diff < Math.SQRT1_2;
   axis = Math.atan2(Math.sin(axis), Math.cos(axis));
-  const boothAngleDeg = widthAlong ? (axis * 180) / Math.PI : (axis * 180) / Math.PI - 90;
+  // 부스마다 어느 변(폭·깊이)이 줄을 따르는지 따로 본다: 사진에서 만든 블록은 꼭짓점 순서가 달라 첫 변이 짧은 변일 수 있다.
+  // 줄을 따르는 변 길이를 새 폭, 다른 변을 깊이로 두고 모두 줄 방향 각도로 만든다(돌아간 블록이 90° 뒤집히지 않게).
+  const sides = (rect: BoothRect): { along: number; across: number } => {
+    const widthAlong = Math.abs(Math.sin((rect.angleDeg * Math.PI) / 180 - axis)) < Math.SQRT1_2;
+    return widthAlong ? { along: rect.widthM, across: rect.depthM } : { along: rect.depthM, across: rect.widthM };
+  };
+  const boothAngleDeg = (axis * 180) / Math.PI;
   const ux: XY = [Math.cos(axis), Math.sin(axis)];
-  let cursor = along(first.c) - (widthAlong ? first.rect.widthM : first.rect.depthM) / 2;
+  let cursor = along(first.c) - sides(first.rect).along / 2;
   const across = first.c[0] * -ux[1] + first.c[1] * ux[0];
   const next = new Map<string, Position[]>();
   for (const item of order) {
-    const len = widthAlong ? item.rect.widthM : item.rect.depthM;
+    const { along: len, across: depth } = sides(item.rect);
     const t = cursor + len / 2;
     const center = frame.toPos(t * ux[0] - across * ux[1], t * ux[1] + across * ux[0]);
-    next.set(item.booth.id, rectPolygon(center, item.rect.widthM, item.rect.depthM, boothAngleDeg));
+    next.set(item.booth.id, rectPolygon(center, len, depth, boothAngleDeg));
     cursor += len + Math.max(0, gapM);
   }
   return replace(booths, next);

@@ -916,3 +916,4 @@ button.check-item:hover { background: var(--chrome); }
 .festival-places .festival-place input { height: 26px; }
 .festival-photo-place { display: grid; gap: 6px; }
 .festival-photo-canvas { border: 1px solid var(--rule); border-radius: 4px; max-height: 200px; object-fit: contain; }
+.festival-photo-place .festival-field:has(input[type="file"]) { flex-direction: column; align-items: stretch; }

@@ -90,6 +90,18 @@ describe('alignBooths', () => {
     near(angles[0]!, angles[1]!, 0.1); near(angles[1]!, angles[2]!, 0.1);
   });
 
+  it('keeps each block lying the same way even when its corner order starts on the short side', () => {
+    // b: 폭 2 · 깊이 3 · 90°로 적힌 블록 = 화면에서는 a와 같은 가로 3 m × 세로 2 m.
+    const booths = [booth('a', 0, 0, 3, 2, 0), booth('b', 4, 0.2, 2, 3, 90)];
+    const out = alignBooths(booths, ['a', 'b'], 0.5);
+    const rects = out.map((b) => boothRect(b.polygon)!);
+    for (const r of rects) { near(r.widthM, 3); near(r.depthM, 2); }
+    near(rects[0]!.angleDeg, rects[1]!.angleDeg, 0.1);
+    expect(Math.abs(rects[0]!.angleDeg)).toBeLessThan(5); // 줄 방향(거의 동쪽), 90° 뒤집히지 않음
+    const [ca, cb] = out.map((b) => xy(polygonCenter(b.polygon)));
+    near(Math.hypot(cb![0] - ca![0], cb![1] - ca![1]), 3.5, 0.05);
+  });
+
   it('does nothing with fewer than two booths', () => {
     const booths = [booth('a', 0, 0)];
     expect(alignBooths(booths, ['a'])).toEqual(booths);
