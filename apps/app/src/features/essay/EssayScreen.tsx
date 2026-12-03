@@ -7,10 +7,13 @@ import { essayDestination } from '../content/destinations.ts';
 import { DestinationActions } from '../content/DestinationActions.tsx';
 import { useAppSelector } from '../../state/AppState.tsx';
 import { useScreenBack } from '../../ui/useScreenBack.ts';
-import { Badge, Body, Bullets, Button, Caption, Card, Checklist, Chips, Empty, Hero, HeroStat, HeroStats, Page, Progress, SearchField, SectionHeader, Segmented, s } from '../../ui/kit.tsx';
+import { Badge, Body, Bullets, Button, Caption, Card, Chips, Divider, Empty, Hero, HeroStat, HeroStats, Page, SearchField, SectionHeader, Segmented, s } from '../../ui/kit.tsx';
 import { theme as t } from '../../ui/theme.ts';
 import { shortDate } from '../festival/guide.ts';
-import { checkInTimeline } from './time.ts';
+import { EssayChecklist } from './EssayChecklist.tsx';
+import { checkInSchedule } from './time.ts';
+
+const EMPTY_CHECKS: readonly string[] = [];
 
 export function EssayScreen({ data, active = true, sourceMode = 'demo', sourceNotice = null, onReload, reloading = false }: { data: ContentData; active?: boolean; reloading?: boolean } & SourceProps) {
   const demo = sourceMode === 'demo';
@@ -19,12 +22,21 @@ export function EssayScreen({ data, active = true, sourceMode = 'demo', sourceNo
   const [date, setDate] = useState(dates[0] ?? '2026-11-28');
   const [query, setQuery] = useState('');
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [checks, setChecks] = useState<Record<string, readonly string[]>>({});
   const selected = data.essays.find((row) => row.id === selectedId);
   const currentDate = dates.includes(date) ? date : dates[0] ?? date;
   const items = selectEssays(data, currentDate, query);
   const dayCount = data.essays.filter((row) => row.examDate === currentDate).length;
   useScreenBack(active && selectedId !== null, useCallback(() => setSelectedId(null), []));
   const travel = selected?.destinationNodeId && lastEstimate?.nodeId === selected.destinationNodeId ? lastEstimate.timeSec : null;
+  // Scope checks to the source, exam, date and room so data refreshes cannot transfer checks to a different session.
+  const scope = selected ? JSON.stringify([sourceMode, selected.id, selected.examDate, selected.startsAt, selected.buildingCode, selected.roomLabel, selected.destinationNodeId]) : '';
+  function toggle(id: string) {
+    setChecks((old) => {
+      const current = old[scope] ?? EMPTY_CHECKS;
+      return { ...old, [scope]: current.includes(id) ? current.filter((value) => value !== id) : [...current, id] };
+    });
+  }
   const firstCheckIn = data.essays.filter((row) => row.examDate === currentDate && row.checkInBy).map((row) => row.checkInBy!).sort()[0];
   const labels = Object.fromEntries(dates.map((value) => [value, shortDate(value)]));
   return <Page resetKey={`${active}:${selectedId}`} eyebrow={data.essays[0]?.seasonLabel ? `${data.essays[0].seasonLabel} 논술` : 'ESSAY'} title="논술 안내" subtitle="시험 시간·입실 마감·고사장 길찾기">
@@ -35,7 +47,7 @@ export function EssayScreen({ data, active = true, sourceMode = 'demo', sourceNo
         <Button compact secondary disabled={reloading} title={reloading ? '불러오는 중…' : '다시 불러오기'} onPress={onReload} />
       </View>}
     </View>}
-    {selected ? <EssayDetail exam={selected} demo={sourceMode === 'demo'} travel={travel} onBack={() => setSelectedId(null)} /> : <>
+    {selected ? <EssayDetail key={scope} exam={selected} demo={demo} travel={travel} checked={checks[scope] ?? EMPTY_CHECKS} onToggle={toggle} onBack={() => setSelectedId(null)} /> : <>
       {dates.length > 0 && (dates.length <= 4
         ? <Segmented label="시험 날짜" values={dates} value={currentDate} onChange={setDate} labels={labels} />
         : <Chips values={dates} value={currentDate} onChange={setDate} />)}
@@ -70,9 +82,17 @@ function ExamRow({ exam, onOpen }: { exam: EssaySession; onOpen: () => void }) {
   </Card>;
 }
 
-function EssayDetail({ exam, demo, travel, onBack }: { exam: EssaySession; demo: boolean; travel: number | null; onBack: () => void }) {
-  const [done, setDone] = useState({ items: 0, total: exam.items.length });
-  const onProgress = useCallback((items: number, total: number) => setDone({ items, total }), []);
+function EssayDetail({ exam, demo, travel, checked, onToggle, onBack }: {
+  exam: EssaySession; demo: boolean; travel: number | null;
+  checked: readonly string[]; onToggle: (id: string) => void; onBack: () => void;
+}) {
+  const schedule = checkInSchedule(exam.examDate, exam.checkInBy, travel);
+  const hasSchedule = typeof schedule !== 'string';
+  const entries = hasSchedule ? [
+    ...(schedule.departure ? [{ id: `depart:${schedule.departure}`, time: schedule.departure, label: '출발하기 (권장 시각)' }] : []),
+    { id: `arrival:${schedule.arrival}`, time: schedule.arrival, label: '고사장 건물 도착 (마감 30분 전)' },
+    { id: `room:${schedule.room}`, time: schedule.room, label: '고사실·준비물 확인 (마감 10분 전)' },
+  ] : [];
   return <>
     <Button tone="ghost" title="시험 목록으로" onPress={onBack} />
     <Hero eyebrow={`${exam.trackLabel} · ${shortDate(exam.examDate)}`} title={`${exam.buildingCode ?? '고사장 미정'} ${exam.roomLabel ?? ''}`.trim()} subtitle={exam.destinationNodeId ? '지도에서 고사장 문 앞까지 안내합니다.' : '길찾기를 누르면 고사장 이름으로 목적지 검색이 열립니다.'}>
@@ -83,14 +103,18 @@ function EssayDetail({ exam, demo, travel, onBack }: { exam: EssaySession; demo:
     </Hero>
     <View style={st.deadline}><Text style={st.deadlineIcon}>⏰</Text><Text style={st.deadlineText}>입실 마감 {exam.checkInBy ?? '시각은 공식 공지를 확인해 주세요'}{exam.checkInBy ? ' 이후에는 입실이 제한될 수 있습니다.' : ''}</Text></View>
     <Card><DestinationActions destination={essayDestination(exam, demo)} /></Card>
-    <SectionHeader title="준비물·유의사항" trailing={<Badge label={`${done.items}/${done.total}`} tone={done.total > 0 && done.items === done.total ? 'green' : 'neutral'} />} />
-    <Card>
-      <Progress value={done.total ? done.items / done.total : 0} tone="green" />
-      {exam.items.length ? <Checklist key={`items-${exam.id}`} items={exam.items} onProgress={onProgress} /> : <Body>준비물 안내가 아직 없습니다.</Body>}
-      {exam.notices.length > 0 && <Bullets items={exam.notices} />}
-    </Card>
-    <SectionHeader title="입실 동선 체크리스트" caption="출발부터 입실까지 차례대로 확인해 주세요." />
-    <Card><Checklist key={`timeline-${exam.id}`} items={checkInTimeline(exam.examDate, exam.checkInBy, travel, demo)} /></Card>
+    <EssayChecklist title="준비물·유의사항" entries={exam.items.map((label, index) => ({ id: `item:${index}:${label}`, label }))}
+      checked={checked} onToggle={onToggle} completion="준비물을 모두 확인하셨습니다."
+      before={!exam.items.length && <Body>준비물 안내가 아직 없습니다.</Body>}>
+      {exam.notices.length > 0 && <><Divider /><Bullets items={exam.notices} /></>}
+    </EssayChecklist>
+    <EssayChecklist title="입실 동선 체크리스트" entries={entries} checked={checked} onToggle={onToggle}
+      completion="입실 동선을 모두 확인하셨습니다."
+      before={<Caption>{hasSchedule ? (schedule.departure
+        ? `예상 이동 시간 약 ${Math.ceil((travel ?? 0) / 60)}분을 반영했습니다. 여유를 두고 출발해 주세요.`
+        : '출발지를 선택하고 길찾기를 완료하면 권장 출발 시각을 확인할 수 있습니다.') : schedule}</Caption>}>
+      {hasSchedule && <><Divider /><Text style={st.redText}>{schedule.deadline} · 입실 마감{demo ? ' 예시' : ''}</Text></>}
+    </EssayChecklist>
   </>;
 }
 
@@ -107,5 +131,6 @@ const st = StyleSheet.create({
   wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
   deadline: { flexDirection: 'row', gap: 10, alignItems: 'center', padding: 14, borderRadius: 18, backgroundColor: t.tone.red.bg, borderWidth: 1, borderColor: 'rgba(201, 48, 42, 0.2)' },
   deadlineIcon: { fontSize: 20 },
+  redText: { color: t.tone.red.fg, fontWeight: '800' },
   deadlineText: { flex: 1, fontSize: 14, lineHeight: 20, fontWeight: '700', color: t.tone.red.fg },
 });
