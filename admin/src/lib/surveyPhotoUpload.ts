@@ -79,7 +79,7 @@ function encode(canvas: HTMLCanvasElement, quality: number): Promise<Blob> {
     canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new UploadError('사진을 WebP로 바꾸지 못했습니다.'))), WEBP, quality));
 }
 
-async function variant(bitmap: ImageBitmap, spec: { size: number; quality: number }): Promise<Blob> {
+export async function variant(bitmap: ImageBitmap, spec: { size: number; quality: number }): Promise<Blob> {
   const { width, height } = fitInside(bitmap.width, bitmap.height, spec.size);
   const canvas = document.createElement('canvas');
   canvas.width = width;

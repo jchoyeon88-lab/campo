@@ -99,3 +99,24 @@ code { font-size: 13px; background: #eef1f4; padding: 1px 4px; border-radius: 4p
 .mode-pick legend { font-size: 14px; font-weight: 600; padding: 0 4px; }
 .progress { display: flex; align-items: center; gap: 10px; margin: 10px 0; font-size: 14px; }
 .progress progress { flex: 1; height: 14px; }
+
+/* 축제 › 부스 날짜별 정보 */
+.booth-entries { display: grid; grid-template-columns: minmax(200px, 280px) 1fr; gap: 16px; align-items: start; }
+@media (max-width: 760px) { .booth-entries { grid-template-columns: 1fr; } }
+.booth-list input[type='search'] { width: 100%; margin-bottom: 8px; }
+.booth-list ul { list-style: none; margin: 0; padding: 0; max-height: 520px; overflow: auto; display: grid; gap: 4px; }
+.booth-list button { width: 100%; text-align: left; display: grid; gap: 2px; }
+.booth-list button.selected { outline: 2px solid #1f5eff; }
+.booth-list small { color: #5e6e82; }
+.booth-editor { display: grid; gap: 12px; }
+.booth-editor fieldset { display: grid; gap: 8px; border: 1px solid #d5dbe4; border-radius: 8px; padding: 10px 12px; }
+.mode-row { display: flex; flex-wrap: wrap; gap: 12px; }
+.entry-editor { display: grid; gap: 8px; }
+.entry-editor label { display: grid; gap: 4px; }
+.entry-editor .blocks { margin: 0; padding-left: 20px; display: grid; gap: 8px; }
+.entry-editor .block { display: grid; gap: 4px; }
+.entry-editor textarea { width: 100%; font: inherit; }
+.block-image { display: grid; gap: 4px; }
+.block-image img { max-width: 320px; max-height: 240px; object-fit: cover; border-radius: 6px; }
+.block-tools { display: flex; gap: 6px; }
+.warn-list { margin: 0; padding-left: 20px; color: #9a3412; }
