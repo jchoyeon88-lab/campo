@@ -89,6 +89,22 @@ export interface FestivalBooth {
   review?: boolean;
 }
 
+/**
+ * 축제 장소(메인 무대 등). 길찾기 목적지를 이름으로 찾을 때 쓴다. 지도 지점이 없으면 `position`에서 가장 가까운 보행 지점을 쓴다.
+ * 지도에는 그리지 않는다(이름·별칭과 자리만 가진다).
+ */
+export interface FestivalPlace {
+  id: string;
+  /** 화면에 보이는 이름. 예: 메인 무대(노천극장) */
+  label: string;
+  /** 검색·매칭에 함께 쓰는 다른 이름. 예: 노천극장, 메인 무대 */
+  aliases?: string[];
+  kind?: 'stage' | 'booth-zone' | 'other';
+  node_id?: string | null;
+  position?: Position | null;
+  note?: string | null;
+}
+
 export interface PhotoAnchor {
   /** 사진 속 점 [x, y] 픽셀. */
   image: [number, number];
@@ -124,6 +140,8 @@ export interface FestivalOverlay {
   gates: FestivalGate[];
   queues: FestivalQueue[];
   booths: FestivalBooth[];
+  /** 메인 무대 등 이름으로 찾는 축제 장소(없어도 된다). */
+  places?: FestivalPlace[];
   sources?: FestivalOverlaySource[];
 }
 
