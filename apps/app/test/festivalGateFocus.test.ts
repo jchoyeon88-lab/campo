@@ -150,11 +150,14 @@ describe('야외 장소 점과 `축제` 칩', () => {
     const chrome = read('../src/features/map/MapChrome.tsx');
     const chip = chrome.slice(chrome.indexOf('export function FestivalChip'), chrome.indexOf('/** 홈 위쪽의 빠른 칩 줄'));
     expect(chip).not.toContain('>축<');
-    expect(chip).toContain('source={FESTIVAL_GLYPH}');
+    expect(chip).toContain('source={FESTIVAL_ICON_OFF}');
     expect(chip).toContain('tintColor={on ? FESTIVAL_GLYPH_ON : FESTIVAL_GLYPH_OFF}');
     expect(chip).toContain('accessibilityRole="switch" accessibilityLabel="축제 지도"');
     expect(chip).toContain('accessibilityState={{ checked: on }}');
-    expect(chrome).toContain("require('../../../assets/tabs/festival_inactive.png')");
-    expect(read('../src/ui/TabBar.tsx')).toContain("require('../../assets/tabs/festival_inactive.png')");
+    expect(chrome).toContain("import { FESTIVAL_ICON_OFF } from '../../ui/festivalIcon.ts'");
+    const tabBar = read('../src/ui/TabBar.tsx');
+    expect(tabBar).toContain("import { FESTIVAL_ICON_OFF } from './festivalIcon.ts'");
+    expect(tabBar).toContain('off: FESTIVAL_ICON_OFF');
+    expect(read('../src/ui/festivalIcon.ts')).toContain("require('../../assets/tabs/festival_inactive.png')");
   });
 });

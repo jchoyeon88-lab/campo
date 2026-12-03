@@ -38,6 +38,7 @@ export default defineConfig({
     { find: /^expo-constants$/, replacement: local('./constants.ts') },
     { find: /^expo-status-bar$/, replacement: local('./statusBar.tsx') },
     { find: /^expo-image$/, replacement: local('./image.tsx') },
+    { find: /^expo-file-system\/legacy$/, replacement: local('./fileSystem.ts') },
     { find: /^@maplibre\/maplibre-react-native$/, replacement: local('./maplibre.tsx') },
     { find: /.*\/MapCanvas(?:\.web)?\.tsx$/, replacement: local('./map.tsx') },
     { find: /.*\/PhotoViewerModal\.tsx$/, replacement: local('./photos.tsx') },

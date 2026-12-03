@@ -20,6 +20,7 @@ export interface MapProps {
   from: CampusPlace | null;
   to: CampusPlace | null;
   places: readonly CampusPlace[];
+  favoriteIds?: ReadonlySet<string> | undefined;
   graph: CampusGraph | null;
   buildingId: string | null;
   level: number | null;

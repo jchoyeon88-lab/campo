@@ -1,10 +1,11 @@
 /* Presentational pieces of the full-screen map: floating controls over the map, the bottom sheet,
  * the start/end card, the building floor picker and the half-screen place search sheet. No routing or GPS logic lives here. */
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { ActivityIndicator, Animated, FlatList, KeyboardAvoidingView, PanResponder, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Animated, FlatList, KeyboardAvoidingView, PanResponder, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import { Image } from 'expo-image';
 import type { CampusBuilding, CampusPlace, TravelMode } from '../../contracts.ts';
 import { floating, theme as t } from '../../ui/theme.ts';
+import { FESTIVAL_ICON_OFF } from '../../ui/festivalIcon.ts';
 import { STACK_CORNER, STACK_ICON_SIZE, STACK_PLATE_H, STACK_PLATE_W, diamond, stackPlates } from './stackIcon.ts';
 import { Empty, Notice } from '../../ui/kit.tsx';
 import { TRAVEL_MODES } from './model.ts';
@@ -79,8 +80,9 @@ function Diamond({ w, h, cy, color, opacity = 1 }: { w: number; h: number; cy: n
     backgroundColor: color, opacity, transform: [{ scaleY }, { rotate: '45deg' }] }} />;
 }
 export function SearchBar({ onSearch, onRoute }: { onSearch: () => void; onRoute: () => void }) {
-  return <View style={c.searchRow}>
-    <Pressable accessibilityRole="button" accessibilityLabel="장소 검색 열기" onPress={onSearch} style={({ pressed }) => [c.searchPill, pressed && { backgroundColor: t.color.sunken }]}>
+  const { width, fontScale } = useWindowDimensions();
+  return <View style={[c.searchRow, width < 380 && fontScale > 1.3 && c.searchRowStack]}>
+    <Pressable accessibilityRole="button" accessibilityLabel="장소 검색 열기" onPress={onSearch} style={({ pressed }) => [c.searchPill, width < 380 && fontScale > 1.3 && c.searchPillStack, pressed && { backgroundColor: t.color.sunken }]}>
       <SearchIcon color={t.color.primary} />
       <Text numberOfLines={1} style={c.searchText}>{SEARCH_PLACEHOLDER}</Text>
     </Pressable>
@@ -151,7 +153,10 @@ export function EndpointCard({ from, to, onField, onSwap, onClose }: { from: Cam
         return <Pressable key={key} accessibilityRole="button" accessibilityLabel={`${key === 'from' ? '출발' : '도착'}: ${place?.name ?? '검색해서 선택해 주세요'}`} onPress={() => onField(key)}
           style={({ pressed }) => [c.endpointRow, index === 0 && c.endpointDivider, pressed && { opacity: 0.6 }]}>
           <EndpointDot kind={key} />
-          <Text numberOfLines={1} style={[c.endpointText, !place && c.endpointPlaceholder]}>{place?.name ?? (key === 'from' ? '출발지 입력' : '도착지 입력')}</Text>
+          <View style={c.endpointCopy}>
+            <Text style={c.endpointLabel}>{key === 'from' ? '출발지' : '도착지'}</Text>
+            <Text numberOfLines={2} style={[c.endpointText, !place && c.endpointPlaceholder]}>{place?.name ?? '검색해서 선택해 주세요'}</Text>
+          </View>
         </Pressable>;
       })}
     </View>
@@ -180,11 +185,13 @@ export function Sheet({ children, maxHeight, defaultHeight, footer, peek, initia
   /** Mini bar shown while collapsed (e.g. "12분 · 340m"). */
   peek?: ReactNode; initialSnap?: SheetSnap;
 }) {
+  const { fontScale } = useWindowDimensions();
+  const collapsedHeight = peek ? Math.max(SHEET_COLLAPSED_HEIGHT, 56 + Math.ceil(22 * fontScale)) : SHEET_COLLAPSED_HEIGHT;
   const heights: SheetHeights = useMemo(() => ({
     expanded: maxHeight,
     default: Math.min(maxHeight, defaultHeight ?? Math.round(maxHeight * 0.6)),
-    collapsed: SHEET_COLLAPSED_HEIGHT,
-  }), [maxHeight, defaultHeight]);
+    collapsed: collapsedHeight,
+  }), [maxHeight, defaultHeight, collapsedHeight]);
   const [snap, setSnap] = useState<SheetSnap>(initialSnap);
   const [showBody, setShowBody] = useState(initialSnap !== 'collapsed');
   const limit = useRef(new Animated.Value(heights[initialSnap])).current;
@@ -215,11 +222,13 @@ export function Sheet({ children, maxHeight, defaultHeight, footer, peek, initia
 
   const collapsed = snap === 'collapsed';
   return <Animated.View style={[c.sheet, { maxHeight: limit }]}>
-    <View style={c.handleRow} {...pan.panHandlers}>
-      <View accessible accessibilityRole="adjustable" accessibilityLabel={`하단 시트 ${collapsed ? '접힘' : snap === 'expanded' ? '펼침' : '기본'}`} style={c.handleHit}><View style={c.handle} /></View>
+    <View style={c.handleRow}>
+      <View accessible accessibilityRole="adjustable" accessibilityLabel={`하단 시트 ${collapsed ? '접힘' : snap === 'expanded' ? '펼침' : '기본'}`} accessibilityActions={[{ name: 'increment', label: '펼치기' }, { name: 'decrement', label: '접기' }]}
+        onAccessibilityAction={(event) => go(event.nativeEvent.actionName === 'increment' ? (collapsed ? 'default' : 'expanded') : (snap === 'expanded' ? 'default' : 'collapsed'))}
+        style={c.handleHit} {...pan.panHandlers}><View style={c.handle} /></View>
       <View style={c.sheetTools}>
-        {!collapsed && snap !== 'expanded' && <Pressable accessibilityRole="button" accessibilityLabel="시트 크게 펼치기" hitSlop={6} onPress={() => go('expanded')} style={c.sheetTool}><Chevron up /></Pressable>}
-        <Pressable accessibilityRole="button" accessibilityLabel={toggleLabel(snap)} hitSlop={6} onPress={() => go(tapSnap(snap))} style={c.sheetTool}><Chevron up={collapsed} /></Pressable>
+        {!collapsed && snap !== 'expanded' && <Pressable accessibilityRole="button" accessibilityLabel="시트 크게 펼치기" onPress={() => go('expanded')} style={c.sheetTool}><Chevron up /></Pressable>}
+        <Pressable accessibilityRole="button" accessibilityLabel={toggleLabel(snap)} onPress={() => go(tapSnap(snap))} style={c.sheetTool}><Chevron up={collapsed} /></Pressable>
       </View>
     </View>
     {collapsed && !showBody ? (peek ? <View style={c.peek}>{peek}</View> : null) : <>
@@ -239,8 +248,6 @@ export function RestroomChip({ onPress }: { onPress: () => void }) {
     <Text style={c.quickChipText}>가장 가까운 화장실</Text>
   </Pressable>;
 }
-/** 하단 탭바 `축제` 탭과 같은 폭죽 아이콘(알파만 쓰고 tintColor로 칠한다). */
-const FESTIVAL_GLYPH = require('../../../assets/tabs/festival_inactive.png');
 /** 꺼짐: 연한 살구 배지(#FFEDD5) 위 주황 700 — 대비 약 4.5:1. */
 const FESTIVAL_GLYPH_OFF = '#C2410C';
 /** 켜짐: 살구 배지(#FED7AA) 위 주황 900 — 대비 약 6.9:1, 주황 칩(#EA580C) 안에서도 또렷하다. */
@@ -253,7 +260,7 @@ export function FestivalChip({ on, onPress }: { on: boolean; onPress: () => void
   return <Pressable accessibilityRole="switch" accessibilityLabel="축제 지도" accessibilityHint={on ? '누르면 축제 지도를 끕니다' : '누르면 게이트·대기열·부스를 지도에 보여 줍니다'} accessibilityState={{ checked: on }} onPress={onPress}
     style={({ pressed }) => [c.quickChip, on && c.festivalChipOn, pressed && { opacity: 0.85 }]}>
     <View style={[c.festivalBadge, on && c.festivalBadgeOn]}>
-      <Image accessible={false} source={FESTIVAL_GLYPH} tintColor={on ? FESTIVAL_GLYPH_ON : FESTIVAL_GLYPH_OFF} style={c.festivalGlyph} contentFit="contain" />
+      <Image accessible={false} source={FESTIVAL_ICON_OFF} tintColor={on ? FESTIVAL_GLYPH_ON : FESTIVAL_GLYPH_OFF} style={c.festivalGlyph} contentFit="contain" />
     </View>
     <Text style={[c.quickChipText, on && { color: 'white' }]}>축제{on ? ' 켜짐' : ''}</Text>
   </Pressable>;
@@ -275,14 +282,16 @@ export function SwitchRow({ label, value, onChange, disabled = false }: { label:
 }
 
 export function ModeChips({ value, onChange }: { value: TravelMode; onChange: (mode: TravelMode) => void }) {
-  return <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingVertical: 2 }}>
+  const { width, fontScale } = useWindowDimensions();
+  const wide = width >= 700 && fontScale <= 1.3;
+  return <View style={c.modeGroup} accessibilityLabel="이동 방식">
     {TRAVEL_MODES.map((item) => {
       const on = value === item.value;
-      return <Pressable key={item.value} accessibilityRole="button" accessibilityState={{ selected: on }} onPress={() => onChange(item.value)} style={[c.mode, on && c.modeOn]}>
+      return <Pressable key={item.value} accessibilityRole="button" accessibilityState={{ selected: on }} onPress={() => onChange(item.value)} style={[c.mode, wide ? c.modeWide : c.modeCompact, on && c.modeOn]}>
         <Text style={[c.modeText, on && c.modeTextOn]}>{item.label}</Text>
       </Pressable>;
     })}
-  </ScrollView>;
+  </View>;
 }
 /** Quiet one-line status used inside sheets instead of large warning boxes. */
 export function StatusLine({ children }: { children: ReactNode }) {
@@ -313,13 +322,14 @@ const SEARCH_HINT: Record<SearchTarget, string> = { place: '장소 검색', from
  * readers the handle is an adjustable control (increment: expand, decrement: shrink, then close).
  * Opening a building in the list calls `onBuilding` so the map can move there while the sheet stays open.
  */
-export function PlaceSearch({ target, query, onQuery, results: allResults, places: allPlaces, buildings, detail, emptyMessage, demoNotice, maxWidth, padding, onClose, onChoose, onCurrent, onMapPick, busy, restroomGender = 'any', onRestroomGender, areaHeight = 720, onBuilding, onFloor }: {
+export function PlaceSearch({ target, query, onQuery, results: allResults, places: allPlaces, buildings, detail, emptyMessage, demoNotice, maxWidth, padding, onClose, onChoose, onCurrent, onMapPick, busy, restroomGender = 'any', onRestroomGender, favoritePlaces = [], favoriteIds, areaHeight = 720, onBuilding, onFloor }: {
   target: SearchTarget | null; query: string; onQuery: (value: string) => void; results: readonly CampusPlace[]; detail: (place: CampusPlace) => string;
   places: readonly CampusPlace[]; buildings: readonly CampusBuilding[];
   emptyMessage: string; demoNotice: boolean; maxWidth: number; padding: number; busy: boolean;
   onClose: () => void; onChoose: (place: CampusPlace) => void; onCurrent: (() => void) | null; onMapPick: () => void;
   /** 화장실 찾기(target 'restroom')의 전체/남자/여자. 그 목록의 화장실만 거른다(출발·도착 검색은 줄이지 않는다). */
   restroomGender?: RestroomWanted; onRestroomGender?: (value: RestroomWanted) => void;
+  favoritePlaces?: readonly CampusPlace[]; favoriteIds?: ReadonlySet<string> | undefined;
   /** 지도 화면(탭 바 제외) 높이. 시트 높이의 기준. */
   areaHeight?: number;
   /** 건물·층 목록에서 건물을 열었을 때(지도를 그 건물로 옮긴다). */
@@ -335,6 +345,7 @@ export function PlaceSearch({ target, query, onQuery, results: allResults, place
   const places = useMemo(() => (gendered ? restroomCandidates(allPlaces, restroomGender) : allPlaces), [gendered, allPlaces, restroomGender]);
   const results = useMemo(() => (gendered ? restroomCandidates(allResults, restroomGender) : allResults), [gendered, allResults, restroomGender]);
   // 건물만 고른 상태(층 칩 한 줄)에서는 시트를 낮춰 지도를 넓게 보인다. 층을 고르면 시설 목록이 들어갈 기본 높이로.
+  const showFavorites = browsing && path.building === null && target !== 'restroom' && favoritePlaces.length > 0;
   const compact = browsing && path.building !== null && path.building !== OUTDOOR_GROUP && path.level === null;
   const extra = (target !== null && target !== 'place' ? SEARCH_QUICK_ROW : 0) + (target === 'restroom' ? SEARCH_RESTROOM_ROWS : 0) + (target && SEARCH_CAPTION[target] ? SEARCH_CAPTION_ROW : 0);
   const heights = useMemo(() => searchSheetHeights(areaHeight, compact ? extra : null), [areaHeight, compact, extra]);
@@ -390,7 +401,7 @@ export function PlaceSearch({ target, query, onQuery, results: allResults, place
         <Pressable accessibilityRole="button" accessibilityLabel="검색 닫기" hitSlop={4} onPress={onClose} style={c.searchBack}><BackIcon /></Pressable>
         <View style={c.searchField}>
           <SearchIcon color={t.color.faint} />
-          <TextInput value={query} onChangeText={onQuery} placeholder={SEARCH_PLACEHOLDER} placeholderTextColor={t.color.faint} accessibilityLabel="장소 검색어" accessibilityHint={SEARCH_HINT[target]} style={c.searchInput} autoCorrect={false} returnKeyType="search" />
+          <TextInput value={query} onChangeText={onQuery} placeholder={SEARCH_PLACEHOLDER} placeholderTextColor={t.color.muted} accessibilityLabel="장소 검색어" accessibilityHint={SEARCH_HINT[target]} style={c.searchInput} autoCorrect={false} returnKeyType="search" />
           {query.length > 0 && <Pressable accessibilityRole="button" accessibilityLabel="검색어 지우기" hitSlop={11} onPress={() => onQuery('')} style={c.clear}><CloseIcon color="white" /></Pressable>}
         </View>
       </View>
@@ -410,9 +421,10 @@ export function PlaceSearch({ target, query, onQuery, results: allResults, place
       {!browsing && places.length > 0 && <TextButton title="건물·층으로 찾아보기" onPress={() => onQuery('')} />}
       <View style={{ flex: 1, minHeight: 0 }}>
         {browsing && places.length > 0
-          ? <PlaceTree places={places} buildings={buildings} path={path} onPath={openPath} onChoose={onChoose} detail={detail} />
+          ? <PlaceTree places={places} buildings={buildings} path={path} onPath={openPath} onChoose={onChoose} detail={detail}
+              favorites={showFavorites ? favoritePlaces : []} favoriteIds={favoriteIds} />
           : <FlatList data={results} keyboardShouldPersistTaps="handled" keyExtractor={(item) => item.id} ListEmptyComponent={<Empty message={emptyMessage} />}
-            renderItem={({ item }) => <PlaceRow place={item} detail={detail(item)} onPress={() => onChoose(item)} />} />}
+            renderItem={({ item }) => <PlaceRow place={item} detail={detail(item)} saved={favoriteIds?.has(item.id)} onPress={() => onChoose(item)} />} />}
       </View>
     </KeyboardAvoidingView>
   </Animated.View>;
@@ -426,11 +438,11 @@ export function GenderChips({ value, onChange }: { value: RestroomWanted; onChan
     </Pressable>;
   })}</View>;
 }
-function PlaceRow({ place, detail, onPress }: { place: CampusPlace; detail: string; onPress: () => void }) {
+function PlaceRow({ place, detail, saved, onPress }: { place: CampusPlace; detail: string; saved?: boolean | undefined; onPress: () => void }) {
   // 화장실은 성별 라벨을 함께 보인다(같은 건물의 남/여 화장실이 같은 이름일 수 있다).
   const line = place.nodeType === 'restroom' ? `${genderLabel(place)} · ${detail}` : detail;
-  return <Pressable accessibilityRole="button" accessibilityLabel={`${place.name}, ${line}`} onPress={onPress} style={({ pressed }) => [c.result, pressed && { backgroundColor: t.color.sunken }]}>
-    <View style={c.resultPin}><View style={c.resultPinDot} /></View>
+  return <Pressable accessibilityRole="button" accessibilityLabel={`${place.name}, ${line}${saved ? ', 즐겨찾기에 저장됨' : ''}`} onPress={onPress} style={({ pressed }) => [c.result, pressed && { backgroundColor: t.color.sunken }]}>
+    {saved ? <Text style={c.savedStar}>★</Text> : <View style={c.resultPin}><View style={c.resultPinDot} /></View>}
     <View style={{ flex: 1, gap: 2 }}><Text style={c.resultName}>{place.name}</Text><Text style={c.resultDetail}>{line}</Text></View>
   </Pressable>;
 }
@@ -441,9 +453,10 @@ function TreeRow({ title, detail, onPress, label }: { title: string; detail: str
   </Pressable>;
 }
 /** Building → floor → facilities drill-down. */
-export function PlaceTree({ places, buildings, path, onPath, onChoose, detail }: {
+export function PlaceTree({ places, buildings, path, onPath, onChoose, detail, favorites = [], favoriteIds }: {
   places: readonly CampusPlace[]; buildings: readonly CampusBuilding[]; path: TreePath; onPath: (path: TreePath) => void;
   onChoose: (place: CampusPlace) => void; detail: (place: CampusPlace) => string;
+  favorites?: readonly CampusPlace[]; favoriteIds?: ReadonlySet<string> | undefined;
 }) {
   const outdoor = path.building === OUTDOOR_GROUP;
   const building = outdoor ? { name: '야외 장소' } : buildings.find((b) => b.id === path.building);
@@ -457,6 +470,10 @@ export function PlaceTree({ places, buildings, path, onPath, onChoose, detail }:
     return `${group?.label ?? floorText(level)}, 시설 ${group?.count ?? 0}곳`;
   };
   return <ScrollView accessibilityLabel={path.building === null ? '건물 목록' : undefined} keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: 24 }}>
+    {path.building === null && favorites.length > 0 && <View>
+      <Text accessibilityRole="header" style={c.treeSection}>즐겨찾기 장소</Text>
+      {favorites.map((place) => <PlaceRow key={place.id} place={place} detail={detail(place)} saved onPress={() => onChoose(place)} />)}
+    </View>}
     {path.building !== null && <View style={c.treeHeader}>
       <Pressable accessibilityRole="button" accessibilityLabel={outdoor ? '건물 목록으로' : '건물 목록으로 돌아가기'} onPress={() => onPath(TREE_ROOT)} style={c.iconButton}><BackIcon color={t.color.muted} /></Pressable>
       <Text accessibilityRole="header" numberOfLines={1} style={c.treeTitle}>{name}</Text>
@@ -468,7 +485,7 @@ export function PlaceTree({ places, buildings, path, onPath, onChoose, detail }:
       onPress={() => onPath({ building: g.id, level: null })} />)}
     {showFacilities && facilityGroups(places, path.building!, path.level).map((group) => <View key={group.kind}>
       <Text style={c.treeSection}>{group.label} {group.places.length}</Text>
-      {group.places.map((place) => <PlaceRow key={place.id} place={place} detail={detail(place)} onPress={() => onChoose(place)} />)}
+      {group.places.map((place) => <PlaceRow key={place.id} place={place} detail={detail(place)} saved={favoriteIds?.has(place.id)} onPress={() => onChoose(place)} />)}
     </View>)}
   </ScrollView>;
 }
@@ -498,26 +515,30 @@ const c = StyleSheet.create({
   floorChipOn: { backgroundColor: t.color.primary, borderColor: t.color.primary },
   floorChipText: { fontSize: 14, fontWeight: '800', color: t.color.text }, floorChipTextOn: { color: t.color.surface },
   searchRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  searchRowStack: { flexDirection: 'column', alignItems: 'stretch' },
+  searchPillStack: { flex: 0 },
   searchPill: { flex: 1, minWidth: 0, minHeight: 52, borderRadius: 26, backgroundColor: t.color.surface, flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 18, ...floating },
-  searchText: { flex: 1, fontSize: t.type.body, color: t.color.faint, fontWeight: '500' },
+  searchText: { flex: 1, fontSize: t.type.body, color: t.color.muted, fontWeight: '500' },
   pillText: { fontSize: 14, color: t.color.text, fontWeight: '700' },
-  routeButton: { minHeight: 52, minWidth: 64, borderRadius: 26, paddingHorizontal: 16, backgroundColor: t.color.primary, alignItems: 'center', justifyContent: 'center', ...floating },
+  routeButton: { minHeight: 52, minWidth: 84, borderRadius: 26, paddingHorizontal: t.space.md, backgroundColor: t.color.primary, alignItems: 'center', justifyContent: 'center', ...floating },
   routeButtonText: { color: 'white', fontSize: 14, fontWeight: '800' },
   endpointCard: { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: t.color.surface, borderRadius: 20, paddingHorizontal: 6, paddingVertical: 6, borderWidth: 1, borderColor: t.color.border, ...floating },
-  iconButton: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
+  iconButton: { width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center' },
   endpointRow: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 8 },
   endpointDivider: { borderBottomWidth: 1, borderColor: t.color.divider },
-  endpointText: { flex: 1, fontSize: 16, fontWeight: '700', color: t.color.text },
-  endpointPlaceholder: { color: t.color.faint, fontWeight: '500' },
+  endpointCopy: { flex: 1, minWidth: 0, gap: 2, paddingVertical: t.space.xs },
+  endpointLabel: { fontSize: t.type.micro, fontWeight: '700', color: t.color.muted },
+  endpointText: { fontSize: t.type.body, fontWeight: '700', color: t.color.text },
+  endpointPlaceholder: { color: t.color.muted, fontWeight: '500' },
   sheet: { flexShrink: 0, marginTop: -18, overflow: 'hidden', borderTopLeftRadius: t.radii.sheet, borderTopRightRadius: t.radii.sheet, backgroundColor: t.color.surface, ...floating, shadowOffset: { width: 0, height: -3 } },
-  handleRow: { minHeight: 28, justifyContent: 'center' },
-  handleHit: { alignSelf: 'center', paddingVertical: 10, paddingHorizontal: 40 },
+  handleRow: { minHeight: 44, flexDirection: 'row', alignItems: 'stretch', paddingHorizontal: t.space.sm },
+  handleHit: { flex: 1, minWidth: 0, justifyContent: 'center', alignItems: 'center' },
   // The search sheet's handle sits tighter: the list below gets the room.
   searchHandleRow: { minHeight: 20, justifyContent: 'center' },
   searchHandleHit: { alignSelf: 'center', paddingVertical: 8, paddingHorizontal: 48 },
   handle: { alignSelf: 'center', width: 40, height: 4, borderRadius: 2, backgroundColor: '#D5DCE5' },
-  sheetTools: { position: 'absolute', right: 10, top: 0, bottom: 0, flexDirection: 'row', alignItems: 'center', gap: 2 },
-  sheetTool: { width: 36, height: 32, alignItems: 'center', justifyContent: 'center' },
+  sheetTools: { flexDirection: 'row', alignItems: 'center', gap: t.space.xs },
+  sheetTool: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   peek: { paddingHorizontal: 20, paddingBottom: 10, minHeight: 32, justifyContent: 'center' },
   quickChip: { alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 40, paddingLeft: 6, paddingRight: 14, borderRadius: 20, backgroundColor: t.color.surface, ...floating },
   quickChipText: { fontSize: 14, fontWeight: '800', color: t.color.text },
@@ -543,9 +564,13 @@ const c = StyleSheet.create({
   treeSection: { marginTop: 14, marginBottom: 2, fontSize: 13, fontWeight: '800', color: t.color.primary },
   sheetContent: { paddingHorizontal: 20, paddingTop: 8, paddingBottom: 16, gap: 14 },
   sheetFooter: { paddingHorizontal: 20, paddingTop: 10, paddingBottom: 12, borderTopWidth: 1, borderColor: t.color.divider, gap: 8 },
-  mode: { minHeight: 40, justifyContent: 'center', paddingHorizontal: 14, borderRadius: 20, backgroundColor: t.color.sunken, borderWidth: 1, borderColor: t.color.border },
+  savedStar: { color: t.tone.amber.fg, fontSize: t.type.heading, width: 32, textAlign: 'center' },
+  modeGroup: { flexDirection: 'row', flexWrap: 'wrap', gap: t.space.xs },
+  modeCompact: { flexBasis: '48%', flexGrow: 1 },
+  modeWide: { flexGrow: 1 },
+  mode: { minHeight: 44, justifyContent: 'center', alignItems: 'center', paddingVertical: t.space.sm, paddingHorizontal: t.space.sm, borderRadius: 20, backgroundColor: t.color.sunken, borderWidth: 1, borderColor: t.color.border },
   modeOn: { backgroundColor: t.color.primary, borderColor: t.color.primary },
-  modeText: { fontSize: 14, fontWeight: '600', color: t.color.text }, modeTextOn: { color: 'white', fontWeight: '800' },
+  modeText: { fontSize: t.type.small, textAlign: 'center', fontWeight: '600', color: t.color.text }, modeTextOn: { color: 'white', fontWeight: '800' },
   genderCaption: { fontSize: 13, fontWeight: '800', color: t.color.muted },
   segment: { flexDirection: 'row', backgroundColor: '#EDF0F5', borderRadius: 12, padding: 3 },
   segmentItem: { minHeight: 38, minWidth: 54, paddingHorizontal: 12, borderRadius: 9, alignItems: 'center', justifyContent: 'center' },

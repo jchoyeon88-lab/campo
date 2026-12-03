@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import * as Location from 'expo-location';
+import { NOTICE as MAP_NOTICE } from '../../campus/remote.ts';
 import type { BundledCampus } from '../../campus/types.ts';
 import type { ContentData } from '../content/types.ts';
 import { BoothSheet } from '../festival/BoothSheet.tsx';
@@ -31,7 +32,7 @@ import indoorFixture from './indoorFixture.json';
 import { isValidLngLat } from './markerCoords.ts';
 /** A position whose coordinates are not finite never reaches the map (a native Marker throws on NaN). */
 const safePosition = <P extends { lng: number; lat: number }>(p: P | null): P | null => (p !== null && isValidLngLat(p.lng, p.lat) ? p : null);
-import { endpointFor, insideOutline, placeDetail, placesInScope, pointPlace, requestFor, searchPlaces } from './model.ts';
+import { endpointFor, insideOutline, placeDescriptions, placesInScope, pointPlace, requestFor, routeProblem, searchPlaces } from './model.ts';
 import { slopeSections } from '../../route/slopeSections.ts';
 import { getBuildingOutlineForLevel } from '@campo/core';
 import { useSensorFixes } from './useSensorFixes.ts';
@@ -55,7 +56,8 @@ type DemoData = 'none' | 'outdoor' | 'indoor' | 'roadview';
 const GPS_MODE_LABEL = { OUTDOOR: '실외', APPROACHING: '입구 근처', PORTAL: '출입구 전환', INDOOR: '실내', OFF_NETWORK_SUSPECT: '경로 밖 의심' } as const;
 /** 지도 새로고침: 관리자 웹(/map/)에서 저장한 실내·실외 지도를 앱을 다시 켜지 않고 받는다. */
 export const MAP_REFRESH_TITLE = '지도 새로고침';
-export const MAP_REFRESH_HINT = '관리자 웹에서 고친 지도가 안 보이면 눌러 주세요.';
+export const MAP_REFRESH_HINT = '최신 지도 확인';
+const OFFLINE_MAP_NOTICES = new Set<string>(Object.values(MAP_NOTICE));
 /** 개발 빌드 전용: 3D 버튼 길게 누름(접근성 동작 이름도 같다). 지도 위 오른쪽 위 배지는 없앴다. */
 export const DEV_MENU_HINT = '개발 데이터';
 const DEMO_LABEL: Record<DemoData, string> = { none: '실제 데이터', outdoor: '야외 가상', indoor: '실내 시험', roadview: '로드뷰 가상' };
@@ -229,6 +231,17 @@ export function MapScreen({ active = true, photoCatalog = EMPTY_PHOTO_CATALOG, p
   const festivalStatus = festivalLive ? overlayNotice(overlayState) : null;
   const gateCard: FestivalGateView | null = festivalLive && gateFocus !== null ? festivalFrame?.gates.find((gate) => gate.id === gateFocus) ?? null : null;
   const matches = useMemo(() => searchPlaces(data.places, data.buildings, query, { excludeIds: searchExclusions }), [data.places, data.buildings, query, searchExclusions]);
+  const describePlace = useMemo(() => placeDescriptions(data.places, data.buildings), [data.places, data.buildings]);
+  const favoriteCampus = festivalOn ? 'festival' : 'base';
+  const favoritePlaces = useMemo(() => {
+    if (demo !== 'none') return [];
+    const ids = new Set(favorites.filter((item) => item.kind === 'place' && item.nodeId && campusScopeOf(item) === favoriteCampus).map((item) => item.nodeId));
+    return data.places.filter((place) => ids.has(place.id) && !searchExclusions?.has(place.id));
+  }, [demo, favorites, favoriteCampus, data.places, searchExclusions]);
+  const favoriteIds = useMemo(() => new Set(favoritePlaces.map((place) => place.id)), [favoritePlaces]);
+  const savedPlace = selected !== null && favoriteIds.has(selected.id);
+  const [favoriteNotice, setFavoriteNotice] = useState<{ id: string; saved: boolean } | null>(null);
+  useEffect(() => { setFavoriteNotice(null); }, [selected?.id, favoriteCampus]);
   const scopePlaces = useMemo(() => placesInScope(data.places, buildingId, level), [data.places, buildingId, level]);
   const visiblePlaces = placesExpanded ? scopePlaces : scopePlaces.slice(0, 20);
   useEffect(() => setPlacesExpanded(false), [buildingId, level, demo]);
@@ -615,8 +628,12 @@ export function MapScreen({ active = true, photoCatalog = EMPTY_PHOTO_CATALOG, p
     demo !== 'none' ? '개발용 가상 경로입니다. 실제 한양대 길이나 건물이 아닙니다.' : null,
     data.status === 'ready' && data.counts.edges === 0 ? '길찾기 데이터를 준비하고 있습니다.' : null,
     festivalStatus,
-    ...data.issues,
+    data.issues.some((issue) => !OFFLINE_MAP_NOTICES.has(issue)) ? '일부 지도 정보를 표시하지 못할 수 있습니다.' : null,
   ].filter((item): item is string => Boolean(item));
+  const offline = data.issues.find((issue) => OFFLINE_MAP_NOTICES.has(issue));
+  const offlineDetail = offline === MAP_NOTICE.unreadable ? '받은 지도를 읽을 수 없어 기기에 있는 지도를 표시합니다.'
+    : offline === MAP_NOTICE.failed ? '서버 지도를 받지 못했습니다. 최신 정보와 다를 수 있습니다.'
+    : '최신 지도 정보와 다를 수 있습니다.';
   const messageBlock = <>
     {message && <Notice>{message}</Notice>}
     {gpsBusy && <View style={st.busy}><ActivityIndicator color={t.color.primary} /><Text style={st.busyText}>위치를 확인하고 있습니다…</Text></View>}
@@ -626,9 +643,9 @@ export function MapScreen({ active = true, photoCatalog = EMPTY_PHOTO_CATALOG, p
   const indoorControls = <View style={{ gap: 10 }}>
     <View style={st.rowBetween}>
       <Text style={st.sectionTitle}>{buildingId === null ? '실외 지도' : `${building?.name ?? '실내'} · ${floorLabel(level)}`}</Text>
-      <TextButton title={buildingList ? '건물 목록 닫기' : buildingId === null ? '건물 목록' : '건물 바꾸기'} disabled={mapped.length === 0} onPress={() => setBuildingList((value) => !value)} />
+      {mapped.length > 0 && <TextButton title={buildingList ? '건물 목록 닫기' : buildingId === null ? '건물 목록' : '건물 바꾸기'} onPress={() => setBuildingList((value) => !value)} />}
     </View>
-    {buildingId === null && !buildingList && <Text style={st.caption}>{mapped.length ? '파란 테두리 건물을 누르면 층을 골라 실내를 볼 수 있어요.' : '등록된 실내 건물·층 데이터가 없습니다. 임의의 실내 경로는 만들지 않습니다.'}</Text>}
+    {buildingId === null && mapped.length === 0 && <Text style={st.caption}>등록된 실내 건물·층 데이터가 없습니다.</Text>}
     {buildingList && <View>{mapped.map((item) => <Pressable key={item.id} accessibilityRole="button" accessibilityLabel={`${item.name}, ${item.levels.length}개 층${item.id === buildingId ? ', 지금 보는 건물' : ''}`} accessibilityState={{ selected: item.id === buildingId }}
       onPress={() => { setBuildingList(false); moveToBuilding(item.id); pressBuilding(item.id); }} style={({ pressed }) => [st.listRow, pressed && { backgroundColor: t.color.sunken }]}>
       <Text style={[st.listName, item.id === buildingId && { color: t.color.primary }]}>{item.name}</Text>
@@ -641,36 +658,58 @@ export function MapScreen({ active = true, photoCatalog = EMPTY_PHOTO_CATALOG, p
   </View>;
 
   const sheetKey = `${screen}:${demo}`;
-  const homeSheet = <Sheet key={sheetKey} maxHeight={sheetMax(0.78)} defaultHeight={sheetMax(0.4)}>
+  const homeSheet = <Sheet key={sheetKey} maxHeight={sheetMax(0.78)} defaultHeight={sheetMax(selected ? 0.42 : 0.27)}>
     {messageBlock}
     {selected ? <View style={st.placeCard}>
-      <View style={{ gap: 2 }}>
-        <Text accessibilityRole="header" style={st.placeName}>{selected.name}</Text>
-        <Text style={st.placeDetail}>{placeDetail(selected, data.buildings)}</Text>
+      <View style={st.rowBetween}>
+        <View style={st.selectedCopy}>
+          <Text accessibilityRole="header" style={st.placeName}>{selected.name}</Text>
+          <Text style={st.placeDetail}>{describePlace(selected)}</Text>
+        </View>
+        {demo === 'none' && !searchExclusions?.has(selected.id) && <Pressable accessibilityRole="button"
+          accessibilityLabel={savedPlace ? '장소 즐겨찾기 해제' : '장소 즐겨찾기'} accessibilityState={{ selected: savedPlace }}
+          onPress={() => {
+            dispatch({ type: 'favorite', destination: placeDestination(selected, favoriteCampus, describePlace(selected)) });
+            setFavoriteNotice({ id: selected.id, saved: !savedPlace });
+          }} style={[st.favorite, savedPlace && st.favoriteOn]}>
+          <Text style={st.favoriteIcon}>{savedPlace ? '★' : '☆'}</Text>
+        </Pressable>}
       </View>
       <ActionRow>
         <ActionCell><Button secondary title="출발지로" onPress={() => choose(selected, 'from')} /></ActionCell>
         <ActionCell><Button title="도착지로" onPress={() => choose(selected, 'to')} /></ActionCell>
       </ActionRow>
-      {demo === 'none' && <TextButton title={favorites.some((p) => p.key === `place:${selected.id}`) ? '장소 즐겨찾기 해제' : '장소 즐겨찾기'} onPress={() => dispatch({ type: 'favorite', destination: placeDestination(selected) })} />}
+      <View accessibilityLiveRegion="polite">
+        {favoriteNotice?.id === selected.id && favoriteNotice.saved === savedPlace && <Text style={st.caption}>{savedPlace ? '즐겨찾기에 저장했습니다.' : '즐겨찾기에서 삭제했습니다.'}</Text>}
+      </View>
     </View> : null}
-    {data.status === 'error' && <View style={{ gap: 8 }}><Notice>{data.error}</Notice><Button secondary title="데이터 다시 읽기" onPress={data.reload} /></View>}
+    {data.status === 'error' && <View style={{ gap: 8 }}><Notice>지도를 불러오지 못했습니다. 다시 시도해 주세요.</Notice><Button secondary title="데이터 다시 읽기" onPress={data.reload} /></View>}
     {notices.length > 0 && <View style={{ gap: 6 }}>{notices.map((text, i) => <StatusLine key={i}>{text}</StatusLine>)}</View>}
     {indoorControls}
-    <View style={{ gap: 4 }}>
+    {scopePlaces.length > 0 && <View style={{ gap: 4 }}>
       <TextButton title={placesOpen ? '장소 목록 닫기' : `이 보기의 장소 ${scopePlaces.length}곳`} disabled={scopePlaces.length === 0} onPress={() => setPlacesOpen((value) => !value)} />
       {placesOpen && visiblePlaces.map((place) => <Pressable key={place.id} accessibilityRole="button" onPress={() => showPlace(place, null)} style={({ pressed }) => [st.listRow, pressed && { backgroundColor: t.color.sunken }]}>
-        <Text style={st.listName}>{place.name}</Text><Text style={st.listDetail}>{placeDetail(place, data.buildings)}</Text>
+        <Text style={st.listName}>{favoriteIds.has(place.id) ? '★ ' : ''}{place.name}</Text><Text style={st.listDetail}>{describePlace(place)}</Text>
       </Pressable>)}
       {placesOpen && scopePlaces.length > 20 && <TextButton title={placesExpanded ? '장소 목록 접기' : `장소 ${scopePlaces.length}개 전체 보기`} onPress={() => setPlacesExpanded((value) => !value)} />}
-    </View>
-    {demo === 'none' && <View style={st.refreshRow}>
-      <Text style={st.caption}>{mapRefreshing ? '서버 지도를 받고 있습니다…' : MAP_REFRESH_HINT}</Text>
+    </View>}
+    {demo === 'none' && <View style={[st.refreshRow, offline && st.offline]}>
+      <View style={st.selectedCopy} accessibilityLiveRegion="polite">
+        <Text style={offline ? st.offlineTitle : st.caption}>{offline ? '오프라인 지도 사용 중' : mapRefreshing ? '지도를 새로고침하고 있습니다.' : MAP_REFRESH_HINT}</Text>
+        {offline && <Text style={st.caption}>{mapRefreshing ? '서버 지도를 다시 확인하고 있습니다.' : offlineDetail}</Text>}
+      </View>
       <TextButton title={MAP_REFRESH_TITLE} disabled={mapRefreshing} onPress={data.reload} />
     </View>}
   </Sheet>;
 
-  const planSheet = <Sheet key={sheetKey} maxHeight={sheetMax(0.7)} defaultHeight={sheetMax(0.42)} footer={restroom ? undefined : <Button title="길찾기" disabled={!from || !to || data.status !== 'ready'} onPress={() => findRoute(from, to)} />}>
+  const canFind = Boolean(from && to && data.status === 'ready');
+  const planSheet = <Sheet key={sheetKey} maxHeight={sheetMax(0.7)} defaultHeight={sheetMax(0.42)} footer={restroom ? undefined : <View style={st.planAction}>
+    {!canFind && <Text style={st.caption}>{data.status === 'ready' ? '출발지와 도착지를 선택하면 경로를 확인할 수 있습니다.' : '지도를 불러온 뒤 길찾기를 이용할 수 있습니다.'}</Text>}
+    <Pressable accessibilityRole="button" accessibilityState={{ disabled: !canFind }} disabled={!canFind} onPress={() => findRoute(from, to)}
+      style={({ pressed }) => [st.planButton, !canFind && st.planButtonOff, pressed && st.planButtonPressed]}>
+      <Text style={[st.planButtonText, !canFind && st.planButtonTextOff]}>길찾기</Text>
+    </Pressable>
+  </View>}>
     {messageBlock}
     {festivalStatus && <StatusLine>{festivalStatus}</StatusLine>}
     {restroom && <WheelchairToggle value={restroom.wheelchair} onChange={setWheelchair} />}
@@ -679,25 +718,31 @@ export function MapScreen({ active = true, photoCatalog = EMPTY_PHOTO_CATALOG, p
     {demo !== 'none' && <StatusLine>개발용 가상 경로입니다. 실제 한양대 길이나 건물이 아닙니다.</StatusLine>}
     {data.status === 'ready' && data.counts.edges === 0 && <StatusLine>길찾기 데이터를 준비하고 있습니다.</StatusLine>}
     {buildingId !== null && <TextButton title="실외 지도로 나가기" onPress={exitBuilding} />}
-    <Text style={st.caption}>{!from || !to ? '출발지와 도착지를 정하면 바로 경로를 찾아 드립니다. 입력란을 눌러 현재 위치, 지도, 검색 중에서 골라 주세요.' : '이동 방식을 고른 뒤 길찾기를 눌러 주세요.'}</Text>
+
   </Sheet>;
 
   const hasPhotos = frames.some((frame) => frame.step.photo !== null);
   const routePeek = route ? <Text style={st.peekText}>{restroom ? `${nearestRestroomTitle(restroom.gender)} · ` : ''}{minutes(shownRoute!.timeSec)}분 · {Math.round(shownRoute!.distanceM)}m{trip ? ' · 왕복' : ''}</Text> : null;
-  const routeSheet = <Sheet key={sheetKey} maxHeight={sheetMax(0.8)} defaultHeight={sheetMax(0.46)} peek={routePeek}>
+  const routeError = routeProblem(result.message, to);
+  const returnError = routeProblem(backResult.message, from);
+  const routeActions = route && shownRoute ? <ActionRow>
+    <ActionCell><Button disabled={demo === 'none' && data.counts.edges === 0} title="위치 안내 시작" onPress={startNav} /></ActionCell>
+    {hasPhotos && <ActionCell><Button secondary title="로드뷰로 보기" onPress={() => openRoadview(0)} /></ActionCell>}
+  </ActionRow> : null;
+  const routeSheet = <Sheet key={sheetKey} maxHeight={sheetMax(0.8)} defaultHeight={sheetMax(0.46)} peek={routePeek} footer={routeActions}>
     {restroom && <Text accessibilityRole="header" style={st.sectionTitle}>{nearestRestroomTitle(restroom.gender)}{to ? ` · ${to.name}` : ''}</Text>}
+    {shownRoute && <View style={st.summary}>
+      <View style={st.timeRow} accessible accessibilityLabel={`${minutes(shownRoute.timeSec)}분`}><Text style={st.bigTime}>{minutes(shownRoute.timeSec)}</Text><Text style={st.bigUnit}>분</Text></View>
+      <Text style={st.distance}>{Math.round(shownRoute.distanceM)}m{trip ? ' · 왕복' : ''}</Text>
+      {routePhotoCount > 0 && <View style={st.summaryChip}><PhotoChip on={routePhotosOn} count={routePhotoCount} onPress={togglePhotoPins} /></View>}
+    </View>}
     <WheelchairToggle value={restroom ? restroom.wheelchair : mode === 'wheelchair'} onChange={setWheelchair} />
     {restroom && <GenderChips value={restroom.gender} onChange={changeRestroomGender} />}
     {!restroom && <ModeChips value={mode} onChange={changeMode} />}
     {messageBlock}
     {festivalStatus && <StatusLine>{festivalStatus}</StatusLine>}
-    {result.message && <Notice>{result.message}</Notice>}
+    {routeError && <Notice>{routeError}</Notice>}
     {route && shownRoute ? <>
-      <View style={st.summary}>
-        <View style={st.timeRow} accessible accessibilityLabel={`${minutes(shownRoute.timeSec)}분`}><Text style={st.bigTime}>{minutes(shownRoute.timeSec)}</Text><Text style={st.bigUnit}>분</Text></View>
-        <Text style={st.distance}>{Math.round(shownRoute.distanceM)}m{trip ? ' · 왕복' : ''}</Text>
-        {routePhotoCount > 0 && <View style={st.summaryChip}><PhotoChip on={routePhotosOn} count={routePhotoCount} onPress={togglePhotoPins} /></View>}
-      </View>
       <View style={st.stats}>
         <Stat value={`${shownRoute.stairsCount}곳`} label="계단" /><View style={st.statDivider} />
         <Stat value={`${shownRoute.escalatorCount}곳`} label="에스컬레이터" /><View style={st.statDivider} />
@@ -708,13 +753,9 @@ export function MapScreen({ active = true, photoCatalog = EMPTY_PHOTO_CATALOG, p
         ? <SlopeCard key={item.key} message={item.message} steep={item.gradeClass === 'steep'} on={item.key === slopeKey} onPress={() => setSlopeKey((old) => (old === item.key ? null : item.key))} />
         : <Notice key={item.key}>{item.message}</Notice>)}
       {canRoundTrip && <SwitchRow label="왕복 보기(돌아오는 길 포함)" value={roundTrip} onChange={setRoundTrip} />}
-      {roundTrip && backResult.message && <Notice>{backResult.message}</Notice>}
+      {roundTrip && returnError && <Notice>돌아오는 길 · {returnError}</Notice>}
       {shownRoute.floorChanges.length > 0 && <View style={{ gap: 6 }}>{shownRoute.floorChanges.map((item, i) => <View key={i} style={st.floorChange}><Text style={st.floorChangeText}>{item.label}</Text></View>)}</View>}
       {route.distanceM === 0 && <Text style={st.caption}>출발지와 목적지가 같습니다.</Text>}
-      <ActionRow>
-        <ActionCell><Button disabled={demo === 'none' && data.counts.edges === 0} title="위치 안내 시작" onPress={startNav} /></ActionCell>
-        {hasPhotos && <ActionCell><Button secondary title="로드뷰로 보기" onPress={() => openRoadview(0)} /></ActionCell>}
-      </ActionRow>
       {demo === 'none' && <Text style={st.caption}>위치(GPS)는 위치 안내를 켠 동안만 사용하며 앱에서 저장하지 않습니다.</Text>}
       {indoorControls}
       <View style={{ gap: 0 }}>
@@ -798,7 +839,7 @@ export function MapScreen({ active = true, photoCatalog = EMPTY_PHOTO_CATALOG, p
   const fitTop = screen === 'plan' ? 150 : screen === 'pick' ? 120 : 90;
   const picker = floorPicker ? data.buildings.find((item) => item.id === floorPicker) : undefined;
   const pickerChoice = picker ? floorChoice(picker) : null;
-  const searchSheet = <PlaceSearch target={search} query={query} onQuery={setQuery} results={matches} places={data.places} buildings={data.buildings} detail={(place) => placeDetail(place, data.buildings)}
+  const searchSheet = <PlaceSearch target={search} query={query} onQuery={setQuery} results={matches} places={data.places} buildings={data.buildings} detail={describePlace} favoritePlaces={favoritePlaces} favoriteIds={favoriteIds}
     emptyMessage={data.places.length ? '검색 결과가 없습니다. 다른 이름으로 찾아 주세요.' : '등록된 장소가 아직 없습니다.'}
     demoNotice={demo !== 'none'} maxWidth={layout.modalMaxWidth} padding={layout.padding} busy={gpsBusy}
     restroomGender={restroomGender} onRestroomGender={setRestroomGender} areaHeight={areaHeight || window.height - layout.tabMinHeight} onBuilding={searchedBuilding}
@@ -871,7 +912,7 @@ export function MapScreen({ active = true, photoCatalog = EMPTY_PHOTO_CATALOG, p
   </View> : null;
   return <View style={st.root} onLayout={(event) => setAreaHeight(event.nativeEvent.layout.height)}>
     <View style={st.mapArea}>
-      <MapCanvas center={data.campus?.center ?? { lat: 37.5572, lng: 127.045 }} label={demo !== 'none' ? '가상 시험 캠퍼스' : building?.name ?? '한양대학교 서울캠퍼스'} route={shownRoute} from={from} to={to} places={scopePlaces} graph={data.graph} buildingId={buildingId} level={level}
+      <MapCanvas center={data.campus?.center ?? { lat: 37.5572, lng: 127.045 }} label={demo !== 'none' ? '가상 시험 캠퍼스' : building?.name ?? '한양대학교 서울캠퍼스'} route={shownRoute} from={from} to={to} places={scopePlaces} favoriteIds={screen === 'home' || screen === 'plan' ? favoriteIds : undefined} graph={data.graph} buildingId={buildingId} level={level}
         position={safePosition(navOn && sensors.running ? gps.position : myLocation)} flow={flow}
         focus={focus} selected={screen === 'home' ? selected : null} hideSelectedPin={hideSelectedPin} fitPadding={{ top: fitTop, bottom: 48, left: 36, right: 36 }}
         photoSpots={shownPhotos.photoSpots} onPhotoSpot={showSpot} stepGroups={shownPhotos.stepGroups} onStepGroup={tapStepGroup}
@@ -904,7 +945,7 @@ export function MapScreen({ active = true, photoCatalog = EMPTY_PHOTO_CATALOG, p
         <View style={[st.topInner, { maxWidth: layout.modalMaxWidth }]} pointerEvents="box-none">
           {screen === 'home' && <>
             {selected
-              ? <SelectionBar name={selected.name} detail={placeDetail(selected, data.buildings)} onBack={clearSelection} onSearch={searchAgain} />
+              ? <SelectionBar name={selected.name} detail={describePlace(selected)} onBack={clearSelection} onSearch={searchAgain} />
               : <><SearchBar onSearch={() => openSearch('place')} onRoute={openPlan} /><QuickChips><RestroomChip onPress={() => openSearch('restroom')} />{demo === 'none' && <FestivalChip on={festivalOn} onPress={toggleFestival} />}</QuickChips></>}
             {/* 개발 메뉴: 지도 위 배지 없이, 개발 빌드에서만 3D 버튼을 길게 눌러 연다(DEV_MENU_HINT). */}
             {__DEV__ && devOpen && <View style={st.devMenu}>
@@ -1014,7 +1055,19 @@ const st = StyleSheet.create({
   navPhotoHint: { fontSize: 12, color: t.color.muted },
   listRow: { paddingVertical: 12, paddingHorizontal: 4, gap: 2, borderBottomWidth: 1, borderColor: t.color.divider },
   listName: { fontSize: 15, fontWeight: '700', color: t.color.text }, listDetail: { fontSize: 13, color: t.color.muted },
-  summary: { flexDirection: 'row', alignItems: 'flex-end', gap: 12 },
+  selectedCopy: { flex: 1, minWidth: 0, gap: t.space.xs },
+  favorite: { width: 48, height: 48, borderRadius: t.radii.pill, alignItems: 'center', justifyContent: 'center', backgroundColor: t.color.sunken },
+  favoriteOn: { backgroundColor: t.tone.amber.bg },
+  favoriteIcon: { fontSize: t.type.title, color: t.tone.amber.fg },
+  offline: { padding: t.space.sm, borderRadius: t.radii.button, backgroundColor: t.tone.amber.bg },
+  offlineTitle: { fontSize: t.type.body, fontWeight: '800', color: t.tone.amber.fg },
+  planAction: { gap: t.space.xs },
+  planButton: { minHeight: 48, padding: t.space.sm, alignItems: 'center', justifyContent: 'center', backgroundColor: t.color.primary, borderRadius: t.radii.button },
+  planButtonPressed: { backgroundColor: t.color.primaryPressed },
+  planButtonOff: { backgroundColor: t.color.divider },
+  planButtonText: { fontSize: t.type.body, color: t.color.surface, fontWeight: '800' },
+  planButtonTextOff: { color: t.color.muted },
+  summary: { flexWrap: 'wrap', flexDirection: 'row', alignItems: 'flex-end', gap: 12 },
   timeRow: { flexDirection: 'row', alignItems: 'flex-end', gap: 2 },
   bigTime: { fontSize: 40, lineHeight: 46, fontWeight: '900', color: t.color.text, letterSpacing: -1.2 },
   bigUnit: { fontSize: 20, lineHeight: 34, fontWeight: '800', color: t.color.text },

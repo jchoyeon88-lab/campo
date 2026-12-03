@@ -15,6 +15,43 @@ export function placeDetail(place: CampusPlace, buildings: readonly CampusBuildi
   const floor = place.level === null ? null : place.level < 0 ? `지하 ${-place.level}층` : `${place.level}층`;
   return [building, floor, place.roomRef ? `${place.roomRef}호` : null].filter(Boolean).join(' · ') || '캠퍼스 야외';
 }
+/** Distinguish unnamed entrances using their relative mapped positions within the same floor. */
+export function placeDescriptions(places: readonly CampusPlace[], buildings: readonly CampusBuilding[]): (place: CampusPlace) => string {
+  const groups = new Map<string, CampusPlace[]>();
+  for (const place of places) {
+    if (place.nodeType !== 'entrance' || place.buildingId === null || place.level === null || !isValidLngLat(place.lng, place.lat)) continue;
+    const key = JSON.stringify([place.name, place.buildingId, place.level, place.roomRef]);
+    const group = groups.get(key);
+    if (group) group.push(place);
+    else groups.set(key, [place]);
+  }
+  const positions = new Map<string, string>();
+  for (const group of groups.values()) {
+    if (group.length !== 2) continue;
+    const [a, b] = group as [CampusPlace, CampusPlace];
+    if (distanceM([a.lng, a.lat], [b.lng, b.lat]) < 2) continue;
+    const east = (a.lng - b.lng) * Math.cos(a.lat * Math.PI / 180);
+    const north = a.lat - b.lat;
+    const horizontal = Math.abs(east) > Math.abs(north);
+    const positive = horizontal ? east > 0 : north > 0;
+    const sides = horizontal ? ['동쪽', '서쪽'] : ['북쪽', '남쪽'];
+    positions.set(a.id, `같은 층의 ${sides[positive ? 0 : 1]} 위치`);
+    positions.set(b.id, `같은 층의 ${sides[positive ? 1 : 0]} 위치`);
+  }
+  return (place) => [placeDetail(place, buildings), positions.get(place.id)].filter(Boolean).join(' · ');
+}
+
+/** Use only screen-owned labels in route errors; the engine's string can contain internal IDs. */
+export function routeProblem(message: string | null, to: CampusPlace | null): string | null {
+  if (!message) return null;
+  if (message.includes('좌표가 올바르지')) return '선택한 위치를 확인할 수 없습니다. 지도에서 다시 골라 주세요.';
+  if (message.includes('데이터를 아직 읽지')) return '지도를 아직 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.';
+  if (message.includes('지점을 캠퍼스 데이터에서') || /지점 ".+"를 찾을 수 없습니다/.test(message)) return '선택한 장소를 현재 지도에서 찾을 수 없습니다. 다시 검색해 주세요.';
+  if (message.includes('걷는 길이 없는 위치') || (message.includes('가까운') && message.includes('보행'))) return '선택한 위치 근처에 연결할 보행로가 없습니다. 지도에서 가까운 길을 선택해 주세요.';
+  const name = to && to.name.trim() && to.name !== to.id && !/^(?:n_|e_|bldg_|point:|gps:)/.test(to.name) ? to.name : null;
+  return `${name ? `“${name}”` : '선택한 목적지'}까지 연결된 경로를 찾을 수 없습니다. 출발지나 이동 방식을 바꿔 주세요.`;
+}
+
 /** 검색에서 뺄 지점(축제 오버레이 전용 게이트·대기열 지점 등)과, 결과를 자르는 최대 개수. */
 export interface SearchOptions {
   excludeIds?: ReadonlySet<string> | readonly string[] | null;

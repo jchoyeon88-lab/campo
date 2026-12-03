@@ -17,6 +17,7 @@ export interface Destination {
    * 없거나 'base'면 일반 지도(hanyang-seoul)다. 지도 화면은 이 값으로 축제 지도(hanyang-seoul-festival)를 고른다.
    */
   campus?: CampusScope;
+  locationLabel?: string;
   fromNodeId?: string | null;
   flow?: 'enter' | 'queue' | 'exit';
 }
@@ -37,6 +38,7 @@ export type Action =
   | { type: 'consumed'; sequence: number }
   | { type: 'mode'; mode: DefaultMode }
   | { type: 'favorite'; destination: Destination }
+  | { type: 'restoreFavorites'; favorites: Destination[] }
   | { type: 'clearEstimate' }
   | { type: 'estimate'; nodeId: string; timeSec: number };
 export function appReducer(state: AppState, action: Action): AppState {
@@ -46,6 +48,7 @@ export function appReducer(state: AppState, action: Action): AppState {
     case 'consumed': return state.intent?.sequence === action.sequence ? { ...state, intent: null } : state;
     case 'mode': return { ...state, defaultMode: action.mode, lastEstimate: null };
     case 'clearEstimate': return state.lastEstimate === null ? state : { ...state, lastEstimate: null };
+    case 'restoreFavorites': return { ...state, favorites: action.favorites };
     case 'favorite': return { ...state, favorites: state.favorites.some((item) => item.key === action.destination.key)
       ? state.favorites.filter((item) => item.key !== action.destination.key) : [...state.favorites, action.destination] };
     case 'estimate': return Number.isFinite(action.timeSec) && action.timeSec >= 0 ? { ...state, lastEstimate: { nodeId: action.nodeId, timeSec: action.timeSec } } : state;
@@ -65,8 +68,13 @@ export function resolveDestination(runtime: CampusRuntime | null, target: Destin
   if (exact.length === 1) return { kind: 'selected', place: exact[0]! };
   return { kind: 'search', query: target.searchTerm, message: `${target.name}: 연결된 지도 지점이 아직 없습니다. 실제 목적지를 검색하거나 지도에서 직접 선택해 주세요.` };
 }
-export function placeDestination(place: CampusPlace): Destination {
-  return { key: `place:${place.id}`, name: place.name, searchTerm: place.name, nodeId: place.id, kind: 'place', demo: false };
+export function placeDestination(place: CampusPlace, campus: CampusScope = 'base', locationLabel?: string): Destination {
+  return {
+    key: campus === 'festival' ? `place:festival:${place.id}` : `place:${place.id}`,
+    name: place.name, searchTerm: place.name, nodeId: place.id, kind: 'place', demo: false,
+    ...(campus === 'festival' ? { campus } : {}),
+    ...(locationLabel ? { locationLabel } : {}),
+  };
 }
 
 export interface IntentPlan {
