@@ -1,0 +1,36 @@
+# 예시 데이터 (마이그레이션 아님)
+
+`supabase/migrations/`와 달리 이 폴더의 SQL은 **자동으로 실행되지 않습니다.** 실기기·관리자 웹에서 흐름을 바로 확인하려고 SQL Editor에서 손으로 한 번 실행하는 예시입니다. 확인이 끝나면 각 파일 머리말의 "되돌리기" SQL로 지웁니다.
+
+## 축제 부스 「말랑하냥 : 수제 슬라임 공방」 (`festival_booth_mallang.sql`)
+
+지도에서 부스 블록을 누르면 아래 시트에 제목이 뜨고, ▾를 누르면 블로그형 글과 사진이 스크롤되는지 확인하는 예시입니다.
+
+| 어디 | 무엇 |
+|---|---|
+| `data/campuses/hanyang-seoul-festival/festival-overlay.json` | 부스 블록 `booth-mallang-slime`(애지문·사자상 앞, 4 m × 3 m, GATE C 근처)과 장소 `메인 무대(노천극장)`. 자리는 대략이므로 편집기에서 확인해 옮깁니다. |
+| `festival_booth_mallang.sql` | `festival_booth_entries` 줄: 기본값(제목 + 글 3문단 + 사진 2장), 2일차 덮어쓰기, 3일차 쉬는 날(날짜가 있을 때만) |
+| `booth-photos/mallang-slime-1.webp`, `mallang-slime-2.webp` | 예시 사진(그린 그림, 1280×960 / 960×1280) |
+
+### 순서
+
+1. `0009_festival_booth_entries.sql`까지 실행되어 있어야 합니다.
+2. **사진 올리기**: Supabase 대시보드 → Storage → `festival-booth-photos` 버킷 → `examples` 폴더를 만들고 `booth-photos/`의 두 파일을 그대로 올립니다.
+   서비스 키를 쓸 수 있으면 명령으로도 됩니다(키는 저장소에 넣지 않습니다).
+
+   ```bash
+   for f in mallang-slime-1.webp mallang-slime-2.webp; do curl -sS -X POST "$SUPABASE_URL/storage/v1/object/festival-booth-photos/examples/$f" -H "Authorization: Bearer $SUPABASE_SERVICE_ROLE_KEY" -H "Content-Type: image/webp" -H "x-upsert: true" --data-binary "@supabase/examples/booth-photos/$f"; done
+   ```
+
+3. **SQL 실행**: SQL Editor에 `festival_booth_mallang.sql`을 붙여 넣고 실행합니다. 사진 주소의 앞부분(`https://<프로젝트>.supabase.co`)은
+   `campus_photos`에 사진이 있으면 거기서 찾고, 없으면 파일 첫 줄의 `v_project_url`에 적습니다. 둘 다 없으면 사진 없이 글만 들어갑니다.
+   결과 알림(`NOTICE`)에 어느 축제·날짜에 붙였는지 나옵니다. 공개된 축제가 없으면 오늘부터 사흘짜리 「예시 축제(부스 상세 확인용)」를 만듭니다.
+4. **부스 블록을 서버 지도에도 올리기**: 앱은 서버(`campus_map_files`)에 `festival-overlay.json`이 있으면 그것을 씁니다.
+   서버 파일에 이 부스가 없다면 관리자 웹 매핑 탭에서 축제 지도(`hanyang-seoul-festival`) 폴더를 올리거나, `/map/` 편집기에서 축제를 켜고 저장합니다.
+   서버 파일이 없으면 앱에 번들된 파일(이 저장소의 것)을 씁니다.
+5. 앱 메인 지도에서 `축제` 칩을 켜고 애지문 앞 분홍 블록을 누릅니다 → 시트 제목 `말랑하냥 : 수제 슬라임 공방` → ▾ → 글·사진 스크롤 → `2일차` 칩에서 제목이 `말랑하냥 : 반짝이 슬라임 데이`로 바뀝니다.
+
+### 확인한 것
+
+- PostgreSQL 16에 0001~0009를 적용하고(Supabase `auth`·`storage` 최소 대체) 이 SQL을 세 번 실행해 같은 줄 2개(시드 축제, 날짜 2일)만 남는 것, 공개 축제가 없는 DB에서는 예시 축제와 날짜 3일·줄 3개(3일차 쉬는 날)를 만드는 것, `anon` 역할(RLS)로 모두 읽히는 것을 확인했습니다.
+- 그때 `anon`으로 읽은 줄이 `apps/app/test/fixtures/mallangBoothRows.json`이고, 앱 단위 테스트(`apps/app/test/festivalBoothExample.test.ts`)·관리자 테스트(`admin/test/boothEntries.test.ts`)·화면 검수(`apps/app/test/uiHarness`의 `festival booth sheet` 시나리오)가 이 줄을 씁니다.

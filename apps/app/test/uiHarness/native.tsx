@@ -47,6 +47,12 @@ export const ScrollView = forwardRef<any, Props>(function ScrollView(p, ref) {
 });
 export function FlatList(p: Props) { return <ScrollView style={{ flex: 1 }}>{p.data.length ? p.data.map((item: any, index: number) => <div key={p.keyExtractor?.(item) ?? index}>{p.renderItem({ item, index })}</div>) : p.ListEmptyComponent}</ScrollView>; }
 export function Modal(p: Props) { return p.visible ? <div role="dialog" aria-modal="true" style={{ position: 'fixed', inset: 0, background: 'white', zIndex: 100, display: 'flex', flexDirection: 'column' }}>{p.children}</div> : null; }
+/** RN Image → <img> (BoothSheet's detail photos). `aspectRatio` from the style keeps the box size before the file loads. */
+export function Image(p: Props) { return <img src={p.source?.uri} alt={p.accessibilityLabel ?? ''} style={{ display: 'block', objectFit: p.resizeMode === 'contain' ? 'contain' : 'cover', ...css(p.style) }} />; }
+/** Reduce motion is off in the harness (animations jump to their end value anyway). */
+export const AccessibilityInfo = { isReduceMotionEnabled: async () => false, addEventListener: () => ({ remove() {} }) };
+const identity = (t: number) => t;
+export const Easing = { linear: identity, ease: identity, quad: identity, cubic: identity, in: (f: (t: number) => number) => f, out: (f: (t: number) => number) => f, inOut: (f: (t: number) => number) => f, bezier: () => identity };
 export const KeyboardAvoidingView = View;
 export function ActivityIndicator() { return <div role="progressbar">처리 중</div>; }
 export const StyleSheet = { create: <T,>(style: T) => style, absoluteFill: { position: 'absolute', inset: 0 } };

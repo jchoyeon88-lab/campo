@@ -35,7 +35,8 @@ export function BoothSheet({ boothId, name, location, color, content, maxWidth, 
       <View style={[s.bar, { backgroundColor: color ?? '#0EA5E9' }]} />
       <View style={s.text} accessibilityLiveRegion="polite">
         <Text accessibilityRole="header" numberOfLines={2} style={s.title}>{title}</Text>
-        {(info?.title || info?.closed) && <Text numberOfLines={1} style={s.sub}>{name}</Text>}
+        {/* 날짜 제목이 부스 이름과 다를 때(또는 쉬는 날)만 부스 이름을 아래에 한 번 더 적는다. */}
+        {((info?.title && info.title !== name) || info?.closed) && <Text numberOfLines={1} style={s.sub}>{name}</Text>}
       </View>
       {info?.hasDetail && <Pressable accessibilityRole="button" accessibilityLabel={expanded ? '상세 접기' : '상세 펼치기'} accessibilityState={{ expanded }} hitSlop={8} onPress={() => setOpen((v) => !v)} style={({ pressed }) => [s.arrow, pressed && { opacity: 0.6 }]}>
         <Text style={s.arrowText}>{expanded ? '▴' : '▾'}</Text>
