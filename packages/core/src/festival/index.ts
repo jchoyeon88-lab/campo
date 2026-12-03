@@ -3,6 +3,7 @@
 export * from './types.ts';
 export * from './overlay.ts';
 export * from './fromDrawn.ts';
+export * from './booths.ts';
 export * from './photo/plane.ts';
 export * from './photo/image.ts';
 export * from './photo/trace.ts';

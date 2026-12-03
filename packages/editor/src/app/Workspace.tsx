@@ -226,10 +226,15 @@ export function Workspace({ session }: { session: Session }) {
   const info = (text: string) => setNotice({ text, tone: 'info' });
   const fail = (text: string) => setNotice({ text, tone: 'error' });
   // ---- 축제 오버레이(토글): 지도 데이터와 분리된 표시 전용 파일. 기본은 꺼짐 ----
-  const festival = useFestival(session, { info, fail, confirm: (q) => window.confirm(q) });
+  // 축제 부스 마그넷·사진 배치가 쓰는 건물 외곽선(이름과 함께).
+  const festivalBuildings = useMemo(() => Object.values(state.buildings).map((b) => ({ id: b.id, name: b.props.name, ring: (b.polygon[0] ?? []) as Position[] })).filter((b) => b.ring.length >= 3), [state.buildings]);
+  const festivalWalls = useMemo(() => festivalBuildings.map((b) => b.ring), [festivalBuildings]);
+  const festival = useFestival(session, { info, fail, confirm: (q) => window.confirm(q) }, festivalWalls);
   /** 사진으로 초안 만들기 창, 그 기준점들, 지도에서 자리를 누르기를 기다리는 기준점. */
   const [festivalPhoto, setFestivalPhoto] = useState(false);
   const [festivalAnchors, setFestivalAnchors] = useState<AnchorDraft[]>([]);
+  /** 축제 패널이 지도에서 한 점을 받는 중(장소 자리·부스 배치 자리). */
+  const [festivalPick, setFestivalPick] = useState<{ purpose: string; onPick: (at: Position) => void } | null>(null);
   const [anchorPick, setAnchorPick] = useState<number | null>(null);
   /** 지도에서 새 부스(사각형 두 모서리)·새 게이트 자리를 찍는 중. */
   const [boothDraw, setBoothDraw] = useState(false);
@@ -990,12 +995,23 @@ export function Workspace({ session }: { session: Session }) {
       onMoveItem: (dLng, dLat) => m().moveSelectedBy(dLng, dLat),
       onInsertVertex: (side, at) => m().insertVertex(side, at),
       onRemoveVertex: (index) => m().removeVertex(index),
+      boothIds: festival.boothIds,
+      onToggleBooth: (boothId) => m().toggleBoothPick(boothId),
+      onBoxSelectBooths: (a, b, add) => m().boxSelect(a, b, add),
+      onMoveBooths: (dLng, dLat) => m().moveBoothsBy(dLng, dLat),
+      snapDrag: (ids, dLng, dLat) => m().snapDrag(ids, dLng, dLat),
       drawBooth: boothDraw,
       onBoothDrawn: (a, b) => {
         setBoothDraw(false);
         m().addBoothRectangle(a, b);
       },
-      onPickPoint: gatePick
+      onPickPoint: festivalPick
+        ? (at) => {
+          const pick = festivalPick;
+          setFestivalPick(null);
+          pick.onPick(at);
+        }
+        : gatePick
         ? (at) => {
           setGatePick(false);
           m().addGateAt(at);
@@ -1008,13 +1024,14 @@ export function Workspace({ session }: { session: Session }) {
           }
           : null,
     };
-  }, [festival.enabled, festival.overlay, festival.selection, boothDraw, gatePick, anchorPick]);
+  }, [festival.enabled, festival.overlay, festival.selection, boothDraw, gatePick, anchorPick, festivalPick]);
   // 토글을 끄면 지도에서 찍던 모드도 같이 끈다.
   useEffect(() => {
     if (festival.enabled) return;
     setBoothDraw(false);
     setGatePick(false);
     setAnchorPick(null);
+    setFestivalPick(null);
     setFestivalPhoto(false);
   }, [festival.enabled]);
   const highlight = useMemo(
@@ -1301,6 +1318,10 @@ export function Workspace({ session }: { session: Session }) {
             gatePick={gatePick}
             onGatePick={setGatePick}
             photoOpen={festivalPhoto}
+            pickMap={(purpose, onPick) => setFestivalPick((cur) => (cur?.purpose === purpose ? null : { purpose, onPick }))}
+            picking={festivalPick?.purpose ?? null}
+            buildings={festivalBuildings}
+            center={session.meta.center}
           />
         )}
         {festival.enabled && festivalPhoto && festival.overlay && (
@@ -1309,7 +1330,7 @@ export function Workspace({ session }: { session: Session }) {
             festivalId={festival.overlay.festival_id ?? null}
             name={festival.overlay.name ?? null}
             gates={festival.overlay.gates}
-            buildings={Object.values(state.buildings).map((b) => ({ id: b.id, name: b.props.name, ring: b.polygon[0] ?? [] })).filter((b) => b.ring.length >= 3)}
+            buildings={festivalBuildings}
             center={session.meta.center}
             anchors={festivalAnchors}
             onAnchors={(list) => { setFestivalAnchors(list); setAnchorPick(null); }}

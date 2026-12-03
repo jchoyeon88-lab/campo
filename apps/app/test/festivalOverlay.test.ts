@@ -240,10 +240,13 @@ describe('지도 탭 검색 분리', () => {
     expect(normal.every((place) => !ids.has(place.id))).toBe(true);
   });
 
-  it('지도 화면은 축제 시즌 스위치의 감춤 목록을 검색에 넘기고, 오버레이는 축제 탭에서 들어왔을 때만 켠다', () => {
+  it('지도 화면은 축제 시즌 스위치의 감춤 목록을 검색에 넘기고, 오버레이는 `축제` 토글이 켜졌을 때만 그린다', () => {
     expect(MAP_SCREEN).toContain('festivalSearchExclusions(overlayDrawn)');
     expect(MAP_SCREEN).toContain('searchPlaces(data.places, data.buildings, query, { excludeIds: searchExclusions })');
-    expect(MAP_SCREEN).toContain('const festivalLive = demo === \'none\' && festivalRoute;');
+    // `축제` 토글: 앱을 켤 때는 꺼져 있고(useState(false)), 켜져 있을 때만 축제 지도·오버레이를 쓴다.
+    expect(MAP_SCREEN).toContain('const [festivalOn, setFestivalOn] = useState(false);');
+    expect(MAP_SCREEN).toContain('const festivalLive = demo === \'none\' && festivalOn;');
+    expect(MAP_SCREEN).toContain('<FestivalChip on={festivalOn} onPress={toggleFestival} />');
     expect(MAP_SCREEN).toContain('const overlayDrawn = drawnOverlay(overlayState);');
     expect(MAP_SCREEN).toContain('festival={festivalView}');
     expect(MAP_SCREEN).toContain('onFestivalGate={tapGate}');
@@ -253,7 +256,7 @@ describe('지도 탭 검색 분리', () => {
     expect(MAP_SCREEN).toContain('{festivalStatus && <StatusLine>{festivalStatus}</StatusLine>}');
     // 축제 지도 위의 게이트는 게이트 카드에서 `chooseGate`로 골라 축제 지도를 유지한다(`choose`는 일반 지도로 돌린다).
     expect(MAP_SCREEN).toContain('function chooseGate(');
-    expect(MAP_SCREEN).toContain('setFestivalRoute(true);');
+    expect(MAP_SCREEN).toContain('setFestivalOn(true);');
   });
 });
 

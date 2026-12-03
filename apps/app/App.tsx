@@ -56,7 +56,7 @@ function AppContent() {
     return <Pane active={active}>{visited.has(name) ? screen(active) : <Loading />}</Pane>;
   };
   return <SafeAreaView style={{ flex: 1, backgroundColor: '#FFFFFF' }}>
-    {page(MAP_TAB, (active) => <MapTab active={active} photoCatalog={content.catalog} photoNotice={content.photoNotice} />)}
+    {page(MAP_TAB, (active) => <MapTab active={active} photoCatalog={content.catalog} photoNotice={content.photoNotice} festivalContent={content.data} />)}
     {page('논술', (active) => (content.data ? <Essay data={content.data} active={active} {...source} /> : <Loading />))}
     {page('축제', (active) => (content.data ? <Festival data={content.data} active={active} {...source} /> : <Loading />))}
     {page('학교행사', (active) => (content.data ? <Events data={content.data} active={active} {...source} /> : <Loading />))}

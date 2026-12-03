@@ -484,6 +484,8 @@ export type FestivalSelection =
   | { kind: 'gate'; id: string }
   | { kind: 'queue'; id: string; segment: number }
   | { kind: 'booth'; id: string }
+  /** 부스 여러 개(Shift+클릭·Shift+끌어 상자). 함께 옮기고 돌리고 정렬한다. */
+  | { kind: 'booths'; ids: string[] }
   | null;
 
 /** 고른 것의 꼭짓점들: 지도에 손잡이로 그리고, 끌기·우클릭으로 고친다. */
@@ -600,6 +602,7 @@ export function selectionLabel(overlay: FestivalOverlay, selection: FestivalSele
     const queue = overlay.queues.find((q) => q.id === selection.id);
     return queue ? `대기열 ${queueLabel(queue)} · ${selection.segment + 1}번째 구간` : '대기열';
   }
+  if (selection.kind === 'booths') return `부스 ${selection.ids.length}개`;
   const booth = overlay.booths.find((b) => b.id === selection.id);
   return booth ? `부스 ${boothLabel(booth)} (${booth.id})` : '부스';
 }

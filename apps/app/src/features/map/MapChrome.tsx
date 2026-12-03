@@ -238,6 +238,21 @@ export function RestroomChip({ onPress }: { onPress: () => void }) {
     <Text style={c.quickChipText}>가장 가까운 화장실</Text>
   </Pressable>;
 }
+/**
+ * 메인 지도의 `축제` 토글 칩. 켜면 축제 전용 지도와 게이트·대기열·부스가 보인다. 앱을 켤 때는 꺼져 있다.
+ * 축제 탭에서 무대·부스·게이트·대기열 길찾기를 누르면 자동으로 켜진다.
+ */
+export function FestivalChip({ on, onPress }: { on: boolean; onPress: () => void }) {
+  return <Pressable accessibilityRole="switch" accessibilityLabel="축제 지도" accessibilityHint={on ? '누르면 축제 지도를 끕니다' : '누르면 게이트·대기열·부스를 지도에 보여 줍니다'} accessibilityState={{ checked: on }} onPress={onPress}
+    style={({ pressed }) => [c.quickChip, on && c.festivalChipOn, pressed && { opacity: 0.85 }]}>
+    <View style={[c.festivalBadge, on && c.festivalBadgeOn]}><Text style={[c.festivalBadgeText, on && { color: '#7C2D12' }]}>축</Text></View>
+    <Text style={[c.quickChipText, on && { color: 'white' }]}>축제{on ? ' 켜짐' : ''}</Text>
+  </Pressable>;
+}
+/** 홈 위쪽의 빠른 칩 줄(화장실·축제). */
+export function QuickChips({ children }: { children: ReactNode }) {
+  return <View style={c.mapChipRow} pointerEvents="box-none">{children}</View>;
+}
 /** "휠체어 가능" switch: on → wheelchair travel mode (and wheelchair restrooms only), re-searched at once. */
 export function WheelchairToggle(props: { value: boolean; onChange: (value: boolean) => void; disabled?: boolean }) {
   return <SwitchRow label="휠체어 가능" {...props} />;
@@ -499,6 +514,11 @@ const c = StyleSheet.create({
   quickChipText: { fontSize: 14, fontWeight: '800', color: t.color.text },
   wcBadge: { width: 28, height: 28, borderRadius: 14, backgroundColor: '#2F6FD6', alignItems: 'center', justifyContent: 'center' },
   wcText: { color: 'white', fontSize: 10, fontWeight: '900', letterSpacing: -0.3 },
+  mapChipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'center' },
+  festivalChipOn: { backgroundColor: '#EA580C' },
+  festivalBadge: { width: 28, height: 28, borderRadius: 14, backgroundColor: '#FFEDD5', alignItems: 'center', justifyContent: 'center' },
+  festivalBadgeOn: { backgroundColor: '#FED7AA' },
+  festivalBadgeText: { color: '#C2410C', fontSize: 13, fontWeight: '900' },
   toggleRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, minHeight: 44 },
   toggleText: { fontSize: 15, fontWeight: '800', color: t.color.text },
   track: { width: 48, height: 28, borderRadius: 14, backgroundColor: '#C9D1DC', padding: 3, justifyContent: 'center' },

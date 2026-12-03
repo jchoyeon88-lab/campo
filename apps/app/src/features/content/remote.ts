@@ -1,7 +1,8 @@
 import { contentFromRows, type ContentRows } from './rows.ts';
 import { publishedContent } from './published.ts';
 import { DEMO_SOURCE } from './mock.ts';
-import type { ContentSource } from './types.ts';
+import type { ContentSource, FestivalBoothEntry } from './types.ts';
+import { boothEntriesFromRows } from '../festival/boothInfo.ts';
 export interface ReadConfig { url: string; publicKey: string; timeoutMs?: number }
 const TABLES = ['essay_sessions', 'festivals', 'festival_days', 'festival_stalls', 'festival_performances', 'school_events'] as const;
 type Table = (typeof TABLES)[number];
@@ -39,7 +40,7 @@ function checkedRows(table: Table, value: unknown): unknown[] {
   }
   return value;
 }
-export type PublicTable = Table | 'campus_photos' | 'campus_map_files';
+export type PublicTable = Table | 'campus_photos' | 'campus_map_files' | 'festival_booth_entries';
 /** GET-only, bounded-time, paged reader. Publishable keys are sent as apikey, not as fake JWTs. */
 export function createPublicReader(config: ReadConfig, fetcher: typeof fetch = fetch) {
   const base = new URL(config.url);
@@ -76,6 +77,14 @@ export function createReadOnlySource(config: ReadConfig, fetcher: typeof fetch =
     }));
     return publishedContent(contentFromRows(Object.fromEntries(pairs) as unknown as ContentRows));
   } };
+}
+/**
+ * 부스 날짜별 정보(festival_booth_entries, 0009). 나중에 생긴 표라 콘텐츠 읽기와 따로 읽는다:
+ * 표가 없거나 읽지 못해도 논술·축제·행사 콘텐츠는 그대로 보이고, 부스 시트는 이름·위치만 보인다.
+ */
+export function createBoothEntriesReader(config: ReadConfig, fetcher: typeof fetch = fetch): () => Promise<FestivalBoothEntry[]> {
+  const read = createPublicReader(config, fetcher);
+  return async () => boothEntriesFromRows(await read('festival_booth_entries', { is_published: 'eq.true' }));
 }
 /** Ready for a later UI source switch: failures remain explicitly labelled as demo, never as live success. */
 export async function loadWithDemoFallback(remote: ContentSource | null) {

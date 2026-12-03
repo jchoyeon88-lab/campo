@@ -5,5 +5,6 @@ export function publishedContent(data: ContentData): ContentData {
   return { essays: data.essays.filter((row) => row.isPublished), festivals, days,
     stalls: data.stalls.filter((row) => row.isPublished && days.some((day) => day.id === row.dayId)),
     performances: data.performances.filter((row) => row.isPublished && days.some((day) => day.id === row.dayId)),
-    events: data.events.filter((row) => row.isPublished) };
+    events: data.events.filter((row) => row.isPublished),
+    ...(data.boothEntries ? { boothEntries: data.boothEntries.filter((row) => row.isPublished && festivals.some((parent) => parent.id === row.festivalId)) } : {}) };
 }

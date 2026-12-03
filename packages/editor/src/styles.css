@@ -906,3 +906,14 @@ button.check-item:hover { background: var(--chrome); }
 .festival-anchors .dot.ok { background: #22c55e; }
 .festival-anchors input[type="color"] { width: 34px; height: 26px; padding: 0; border: 1px solid var(--rule); border-radius: 4px; }
 .festival-anchors input:not([type]), .festival-anchors select { flex: 1; min-width: 0; height: 26px; }
+
+/* 축제 부스 도구(회전·크기·정렬·마그넷), 축제 장소, 장소 기반 사진 배치 */
+.festival-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 6px; }
+.festival-row > input { flex: 1; min-width: 120px; height: 26px; }
+.festival-row .festival-field { flex: 1; min-width: 110px; flex-direction: column; align-items: stretch; gap: 2px; }
+.festival-tools .festival-move { grid-template-columns: repeat(auto-fill, minmax(70px, 1fr)); }
+.festival-places .festival-place { display: grid; gap: 4px; padding: 6px 0; border-bottom: 1px solid var(--rule); }
+.festival-places .festival-place input { height: 26px; }
+.festival-photo-place { display: grid; gap: 6px; }
+.festival-photo-canvas { border: 1px solid var(--rule); border-radius: 4px; max-height: 200px; object-fit: contain; }
+.festival-photo-place .festival-field:has(input[type="file"]) { flex-direction: column; align-items: stretch; }

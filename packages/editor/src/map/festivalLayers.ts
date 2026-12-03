@@ -41,6 +41,18 @@ export function festivalGeoJSON(overlay: FestivalOverlay | null): FeatureCollect
  */
 export function festivalEditGeoJSON(overlay: FestivalOverlay | null, selection: FestivalSelection, points?: readonly Position[]): FeatureCollection {
   if (!overlay || !selection) return { type: 'FeatureCollection', features: [] };
+  // 부스 여러 개: 손잡이 없이 고른 블록들만 굵게 강조한다(함께 끌고 돌린다).
+  if (selection.kind === 'booths') {
+    const ids = new Set(selection.ids);
+    return {
+      type: 'FeatureCollection',
+      features: overlay.booths.filter((b) => ids.has(b.id) && b.polygon.length >= 4).map((b) => ({
+        type: 'Feature' as const,
+        geometry: { type: 'Polygon' as const, coordinates: [closeBoothRing(b.polygon)] },
+        properties: { role: 'highlight', color: b.color ?? '#1e2933' },
+      })),
+    };
+  }
   const computed = festivalEditable(overlay, selection);
   if (!computed) return { type: 'FeatureCollection', features: [] };
   const editable = points === undefined ? computed : {

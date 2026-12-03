@@ -3,6 +3,7 @@ import { useState } from 'react';
 import type { Row } from '../lib/convert.ts';
 import { festivalDays, festivalPerformances, festivals, festivalStalls } from '../tables.ts';
 import { ResourcePanel } from './ResourcePanel.tsx';
+import { BoothEntriesPanel } from './BoothEntriesPanel.tsx';
 
 export function FestivalPage() {
   const [festival, setFestival] = useState<Row | null>(null);
@@ -27,6 +28,7 @@ export function FestivalPage() {
         <>
           <h3 className="crumb">{String(festival?.['name'] ?? '')} › 날짜</h3>
           <ResourcePanel key={`days-${festivalId}`} config={festivalDays} parentId={festivalId} selectedId={dayId} onSelect={setDay} />
+          <BoothEntriesPanel key={`booths-${festivalId}`} festivalId={festivalId} festivalName={String(festival?.['name'] ?? '')} />
         </>
       )}
       {festivalId && dayId && (

@@ -101,7 +101,61 @@ export function overlayProblems(overlay: FestivalOverlay): string[] {
       problems.push(`부스 "${booth.id}"의 종류 "${String(booth.category)}"를 모르겠습니다.`);
     }
   }
+  const placeIds = new Set<string>();
+  for (const place of overlay.places ?? []) {
+    if (placeIds.has(place.id)) problems.push(`장소 id "${place.id}"가 중복됩니다.`);
+    placeIds.add(place.id);
+  }
   return problems;
+}
+
+/** 이름 비교용: 공백·괄호·가운뎃점을 빼고 소문자로. "메인 무대(노천극장)" → "메인무대노천극장". */
+export function festivalNameKey(text: string): string {
+  return text.toLowerCase().replace(/[\s()（）[\]·.,_-]+/g, '');
+}
+
+/** "메인 무대(노천극장)" → ["메인 무대(노천극장)", "메인 무대", "노천극장"]: 괄호 앞뒤 이름도 따로 맞춘다. */
+export function festivalNameVariants(text: string): string[] {
+  const out = new Set<string>([text.trim()]);
+  const m = /^(.*?)[(（]([^)）]*)[)）]\s*$/.exec(text.trim());
+  if (m) {
+    if (m[1]!.trim()) out.add(m[1]!.trim());
+    if (m[2]!.trim()) out.add(m[2]!.trim());
+  }
+  return [...out].filter((v) => v !== '');
+}
+
+/**
+ * 이름(무대 이름·부스 이름 등)으로 오버레이의 장소·부스·게이트를 찾는다. 장소 → 부스 → 게이트 순으로 보고,
+ * 이름·별칭과 괄호 앞뒤 이름 중 하나라도 같으면(공백·괄호 무시) 그것이다. 못 찾으면 null.
+ * 돌려주는 `position`은 장소·게이트의 자리 또는 부스 폴리곤의 가운데다.
+ */
+export function findFestivalPlace(
+  overlay: Pick<FestivalOverlay, 'gates' | 'booths' | 'places'> | null,
+  name: string | null | undefined,
+): { kind: 'place' | 'booth' | 'gate'; id: string; label: string; node_id: string | null; position: Position | null } | null {
+  if (!overlay || !name || name.trim() === '') return null;
+  const wanted = new Set(festivalNameVariants(name).map(festivalNameKey));
+  const hit = (...names: (string | null | undefined)[]) =>
+    names.some((n) => typeof n === 'string' && festivalNameVariants(n).some((v) => wanted.has(festivalNameKey(v))));
+  for (const place of overlay.places ?? []) {
+    if (hit(place.label, ...(place.aliases ?? []), place.id)) {
+      return { kind: 'place', id: place.id, label: place.label, node_id: place.node_id ?? null, position: place.position ?? null };
+    }
+  }
+  for (const booth of overlay.booths) {
+    if (hit(booth.name, booth.id)) {
+      const ring = booth.polygon.slice(0, -1);
+      const position: Position | null = ring.length > 0
+        ? [ring.reduce((s, p) => s + p[0], 0) / ring.length, ring.reduce((s, p) => s + p[1], 0) / ring.length]
+        : null;
+      return { kind: 'booth', id: booth.id, label: booth.name ?? booth.id, node_id: null, position };
+    }
+  }
+  for (const gate of overlay.gates) {
+    if (hit(gate.label, gate.id)) return { kind: 'gate', id: gate.id, label: gate.label, node_id: gate.node_id ?? null, position: gate.position ?? null };
+  }
+  return null;
 }
 
 /** 닫힌 링인가(첫 점과 끝 점이 BOOTH_CLOSE_TOL_M 안). */
@@ -325,6 +379,17 @@ export function normalizeOverlay(overlay: FestivalOverlay): FestivalOverlay {
       polygon: booth.polygon.map((p) => roundPosition(p)),
       ...(booth.review === true ? { review: true } : {}),
     })),
+    ...((overlay.places ?? []).length > 0 ? {
+      places: byId(overlay.places ?? []).map((place) => ({
+        id: place.id,
+        label: place.label,
+        ...(place.aliases && place.aliases.length > 0 ? { aliases: [...place.aliases] } : {}),
+        kind: place.kind ?? 'other',
+        node_id: place.node_id ?? null,
+        position: place.position ? roundPosition(place.position) : null,
+        ...(place.note != null ? { note: place.note } : {}),
+      })),
+    } : {}),
     sources: (overlay.sources ?? []).map((source) => ({
       kind: source.kind,
       note: source.note ?? null,

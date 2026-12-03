@@ -77,8 +77,22 @@ export interface SchoolEvent {
   placeLabel: string | null; buildingCode: string | null; nodeId: string | null; host: string | null;
   summary: string | null; linkUrl: string | null; isPublished: boolean; pinned: boolean;
 }
+/** 부스 상세의 한 덩어리(블로그처럼 글 문단과 사진을 차례로 쌓는다). */
+export type BoothBlock =
+  | { type: 'text'; text: string }
+  | { type: 'image'; url: string; width?: number | null; height?: number | null; caption?: string | null };
+/**
+ * 지도 부스 블록(축제 오버레이의 booth id = `boothKey`)의 날짜별 정보(supabase/migrations/0009_festival_booth_entries.sql).
+ * `dayId`가 null인 줄은 축제 전체 날짜에 같이 쓰는 기본값이고, 날짜가 있는 줄은 그날만 덮어쓴다(`closed`면 그날은 운영하지 않음).
+ */
+export interface FestivalBoothEntry {
+  id: string; festivalId: string; boothKey: string; dayId: string | null; closed: boolean;
+  title: string | null; body: BoothBlock[]; isPublished: boolean;
+}
 export interface ContentData {
   essays: EssaySession[]; festivals: Festival[]; days: FestivalDay[];
   stalls: FestivalStall[]; performances: FestivalPerformance[]; events: SchoolEvent[];
+  /** 부스 블록의 날짜별 제목·상세. 서버에 표가 아직 없으면 비어 있거나 없다. */
+  boothEntries?: FestivalBoothEntry[];
 }
 export interface ContentSource { readonly mode: 'demo' | 'live'; load(): Promise<ContentData> }

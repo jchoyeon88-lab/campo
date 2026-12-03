@@ -29,6 +29,11 @@
       "type": "array",
       "items": { "$ref": "#/$defs/booth" }
     },
+    "places": {
+      "description": "메인 무대 등 이름으로 찾는 축제 장소. 길찾기 목적지 매칭에만 쓰고 지도에는 그리지 않는다.",
+      "type": "array",
+      "items": { "$ref": "#/$defs/place" }
+    },
     "sources": {
       "type": "array",
       "items": { "$ref": "#/$defs/source" }
@@ -143,6 +148,20 @@
           "items": { "$ref": "#/$defs/position" }
         },
         "review": { "type": "boolean" }
+      }
+    },
+    "place": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "label"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$" },
+        "label": { "type": "string", "minLength": 1 },
+        "aliases": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+        "kind": { "enum": ["stage", "booth-zone", "other"] },
+        "node_id": { "type": ["string", "null"] },
+        "position": { "anyOf": [{ "$ref": "#/$defs/position" }, { "type": "null" }] },
+        "note": { "type": ["string", "null"] }
       }
     },
     "anchor": {

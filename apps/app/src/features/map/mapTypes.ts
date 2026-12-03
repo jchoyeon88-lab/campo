@@ -79,6 +79,8 @@ export interface MapProps {
   festival?: FestivalMapOverlay | null;
   /** 지도에서 축제 게이트(또는 그 대기열)를 눌렀을 때 그 게이트 id. */
   onFestivalGate?: (gateId: string) => void;
+  /** 축제 부스 블록을 눌렀을 때(오버레이 booth id). */
+  onFestivalBooth?: (boothId: string) => void;
 }
 
 /** 지도에 그릴 축제 오버레이와 지금 고른 게이트. */
