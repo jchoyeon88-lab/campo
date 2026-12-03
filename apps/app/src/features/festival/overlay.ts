@@ -3,7 +3,7 @@
 // - `overlayToFeatures`의 Feature에 지금 고른 게이트 기준 `dim`(0·1)과 저채도 색(`color_dim`)을 붙인다.
 //   지도 레이어는 그 값으로 색·투명도를 바꿔, 고른 게이트의 줄만 선명하게 남긴다.
 // - 게이트·대기열 목록(이름·색·길이)과, 검색에서 감출 축제 전용 지점 id를 만든다.
-import { overlayToFeatures, parseFestivalOverlay, queueLengthM, type FestivalOverlay, type OverlayFeature } from '@campo/core';
+import { findFestivalPlace, overlayToFeatures, parseFestivalOverlay, queueLengthM, type FestivalOverlay, type OverlayFeature } from '@campo/core';
 import type { Feature, FeatureCollection, Geometry } from 'geojson';
 import type { BundledCampus } from '../../campus/types.ts';
 import { FESTIVAL_OVERLAY_SHOW_DRAFT, FESTIVAL_SEARCH_ENABLED } from './config.ts';
@@ -271,4 +271,63 @@ export function festivalSearchExclusions(overlay: FestivalOverlay | null, enable
   if (enabled) return null;
   const ids = festivalOnlyPlaceIds(overlay);
   return ids.size > 0 ? ids : null;
+}
+
+/* ---------- 축제 장소 이름 → 지도 지점 ---------- */
+
+/** 길찾기 그래프에서 이 자리와 가장 가까운 바깥(건물 밖) 지점 id. 지점이 없으면 null. */
+export function nearestOutdoorNodeId(
+  nodes: ReadonlyMap<string, { geometry: { coordinates: readonly number[] }; properties: { building_id?: string | null } }> | null | undefined,
+  position: readonly [number, number] | readonly number[] | null | undefined,
+  maxM: number = 150,
+): string | null {
+  if (!nodes || !position || position.length < 2) return null;
+  const [lng, lat] = [position[0]!, position[1]!];
+  const kx = 111320 * Math.cos((lat * Math.PI) / 180);
+  let best: string | null = null;
+  let bestD = maxM;
+  for (const [id, node] of nodes) {
+    if (node.properties.building_id) continue;
+    const c = node.geometry.coordinates;
+    const d = Math.hypot((c[0]! - lng) * kx, (c[1]! - lat) * 110540);
+    if (d <= bestD) { bestD = d; best = id; }
+  }
+  return best;
+}
+
+/**
+ * 축제 탭에서 온 목적지의 지도 지점 id. 목적지에 지점이 있으면 그대로 쓰고, 없으면 오버레이의 장소·부스·게이트 이름
+ * (목적지 이름·검색어와 괄호 앞뒤 이름: "메인 무대(노천극장)" → "메인 무대", "노천극장")으로 찾는다. 찾은 것에 지점이 없으면
+ * 그 자리에서 가장 가까운 바깥 보행 지점을 쓴다. 못 찾으면 null(지도 검색으로 넘어간다).
+ */
+export function festivalNodeFor(
+  overlay: FestivalOverlay | null,
+  nodes: Parameters<typeof nearestOutdoorNodeId>[0],
+  target: { nodeId: string | null; name: string; searchTerm: string },
+): string | null {
+  if (target.nodeId && nodes?.has(target.nodeId)) return target.nodeId;
+  for (const name of [target.name, target.searchTerm]) {
+    const found = findFestivalPlace(overlay, name);
+    if (!found) continue;
+    if (found.node_id && nodes?.has(found.node_id)) return found.node_id;
+    const near = nearestOutdoorNodeId(nodes, found.position);
+    if (near) return near;
+  }
+  return null;
+}
+
+/**
+ * 장소 이름으로 게이트 찾기. 게이트에 지도 지점이 없어 좌표 장소(pointPlace)로 길을 찾은 경우에도
+ * 경로 도착·출발 이름("한양존 GATE A" 등)으로 그 게이트를 강조할 수 있게 한다.
+ */
+export function gateIdForName(overlay: FestivalOverlay | null, names: readonly (string | null | undefined)[]): string | null {
+  for (const name of names) {
+    if (!name) continue;
+    const found = findFestivalPlace(overlay, name);
+    if (found?.kind === 'gate') return found.id;
+    // "한양존 GATE A"처럼 구역 이름이 앞에 붙은 경우
+    const gate = overlay?.gates.find((g) => g.zone && name.startsWith(`${g.zone} `) && findFestivalPlace(overlay, name.slice(g.zone.length + 1))?.id === g.id);
+    if (gate) return gate.id;
+  }
+  return null;
 }
