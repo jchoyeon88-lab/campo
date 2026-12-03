@@ -43,7 +43,7 @@ npm run preview    # http://localhost:4173
 | 논술 | `essay_sessions`, `essay_tracks` | 계열은 드롭다운에서 고르거나 "직접 입력"(저장하면 계열 목록에 자동 추가). 아래 "논술 계열 목록"에서 선택지를 추가·이름 변경·삭제(이름을 바꾸면 그 계열을 쓰던 일정도 함께 바뀜, 쓰는 중인 계열은 삭제 불가). 준비물·유의사항은 한 줄에 하나 |
 | 축제 | `festivals` → `festival_days` → `festival_stalls`, `festival_performances` | "선택"으로 아래 단계 열기. 부스·공연은 축제가 공개 중일 때만 앱에 보임 |
 | 학교행사 | `school_events` | 시각은 한국 시간으로 입력(저장 시 +09:00) |
-| 매핑 | `campus_map_files` | 서버 지도 상태, zip 내려받기, 폴더 올리기(아래) |
+| 매핑 | `campus_map_files`, `campus_photos` | 서버 지도 상태, zip 내려받기, 폴더 올리기, 현장 사진 zip 올리기(아래) |
 
 **숨김 / 공개 중**은 두 버튼이 항상 함께 보이고, 지금 상태가 초록색, 다른 쪽이 회색이다. 회색 쪽을 누르면 바로 바뀐다(목록과 입력 창 모두).
 위쪽 탭을 누르면(지금 보고 있는 탭이어도) 그 탭의 처음 화면으로 돌아간다. 입력 중인 창이 있으면 먼저 묻는다.
@@ -66,6 +66,12 @@ npm run preview    # http://localhost:4173
   - `overrides.json`·측정 기록(`observations/`)은 서버에 두지 않는다(저장 안내에 표시).
   - 한 번 연 편집 화면은 다른 탭에 다녀와도 그대로 있다(저장하지 않은 편집 유지).
 - **서버 지도 내려받기(zip)**: 압축을 풀면 `hanyang-seoul/` 폴더가 나온다. 서버는 무료 플랜이라 백업이 없으니 큰 작업 전에 받아 둔다.
+- **현장 사진 매핑 올리기(zip)**(일반 캠퍼스 지도에서만 보임): 현장 조사 앱이 내보낸 zip(`survey.json` + `photos/*`, 루트 또는 `{id}/` 한 단계 아래)을 고르면
+  PC 터미널(`supabase/photo-pipeline`) 없이 브라우저에서 사진을 `campus-photos` 버킷과 `campus_photos` 표에 올린다.
+  - 고른 직후에는 미리보기(적힌 사진 수·올릴 수 있는 사진 수·서버 지도와 매칭된 지점 수·경고/건너뛸 항목)만 보이고, "서버에 올리기"를 눌러야 올라간다. 진행률(n / 전체)과 완료·실패 요약을 보여 준다.
+  - id·경로·건물/층 규칙은 파이프라인(`supabase/photo-pipeline/src/plan.ts`)과 같다(`src/lib/surveyPhotos.ts`). 건물·층은 서버에 올라간 지도(`campus_map_files`의 *.geojson)에서 찾는다.
+  - 같은 id·같은 내용은 건너뛴다. 같은 내용이 다른 id로 이미 있으면 건너뛰고 경고한다. 같은 id에 다른 사진이 있으면 "서버 사진 유지"(기본) 또는 "덮어쓰기"를 고른다(덮어쓰면 새 이름 `full/<id>-<지문 8자>.webp`로 올리고 옛 파일을 지운다 — 공개 URL 1년 캐시 때문).
+  - 브라우저에서 WebP(긴 변 1280px·128px, 2 MB 이하)로 줄인다. HEIC는 크롬·엣지에서 열리지 않을 수 있어, 열지 못한 사진만 건너뛰고 안내한다(사파리나 파이프라인으로 올리거나 JPG로 바꿔 넣는다).
 
 지도 작업 규칙:
 1. 지도의 원본은 서버다. 지도 수정은 매핑 탭(서버)에서 한다.
@@ -74,7 +80,7 @@ npm run preview    # http://localhost:4173
 
 ## 그 밖의 명령
 
-`npm test`(값 변환·지도 파일 테스트), `npm run typecheck`, `npm run build`(배포용 `dist/`, 매핑 편집기 `dist/map/` 포함), `npm run build:admin`(관리자 웹만).
+`npm test`(값 변환·지도 파일·현장 사진 zip 테스트), `npm run typecheck`, `npm run build`(배포용 `dist/`, 매핑 편집기 `dist/map/` 포함), `npm run build:admin`(관리자 웹만).
 
 ## 배포 (팀이 쓰는 주소)
 

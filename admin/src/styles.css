@@ -91,3 +91,11 @@ code { font-size: 13px; background: #eef1f4; padding: 1px 4px; border-radius: 4p
 /* 매핑 탭의 캠퍼스 고르기(일반 지도 / 축제 지도). */
 .campus-pick { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: #555; }
 .campus-pick select { padding: 4px 8px; font: inherit; font-size: 13px; border: 1px solid var(--line); border-radius: 6px; background: #fff; }
+
+/* 매핑 > 파일: 현장 사진 매핑 올리기(zip) */
+.photo-summary { margin: 8px 0; padding-left: 20px; font-size: 14px; }
+.photo-summary li { margin: 3px 0; }
+.mode-pick { border: 1px solid var(--line); border-radius: 8px; padding: 4px 12px; margin: 10px 0; }
+.mode-pick legend { font-size: 14px; font-weight: 600; padding: 0 4px; }
+.progress { display: flex; align-items: center; gap: 10px; margin: 10px 0; font-size: 14px; }
+.progress progress { flex: 1; height: 14px; }

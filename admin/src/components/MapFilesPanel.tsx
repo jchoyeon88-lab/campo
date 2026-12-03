@@ -1,4 +1,5 @@
-// 매핑 탭의 지도 파일 칸: 서버 지도 상태, zip 내려받기(백업), 폴더 올리기(비교 목록을 보고 한 번에 저장).
+// 매핑 탭의 지도 파일 칸: 서버 지도 상태, zip 내려받기(백업), 폴더 올리기(비교 목록을 보고 한 번에 저장),
+// 현장 사진 매핑 zip 올리기(SurveyPhotosPanel).
 // 저장은 save_campus_map()(supabase/migrations/0006_campus_maps.sql) 한 번: 관리자만, 그 사이 다른 저장이 있으면 멈춤,
 // 내용이 같은 파일은 다시 쓰지 않음, 전부 한 트랜잭션.
 import { strToU8, zipSync } from 'fflate';
@@ -19,6 +20,7 @@ import {
 } from '../lib/campusFiles.ts';
 import { koreanError } from '../lib/convert.ts';
 import { supabase } from '../lib/supabase.ts';
+import { SurveyPhotosPanel } from './SurveyPhotosPanel.tsx';
 
 type Status = { kind: 'ok' | 'error'; text: string } | null;
 const PAGE = 500;
@@ -220,6 +222,9 @@ export function MapFilesPanel({ campusId = CAMPUS_ID }: { campusId?: string }) {
           </div>
         )}
       </section>
+
+      {/* 현장 사진은 일반 캠퍼스 지도의 지점에만 붙는다(축제 지도에는 없음). */}
+      {campusId === CAMPUS_ID && <SurveyPhotosPanel campusId={campusId} />}
     </>
   );
 }
