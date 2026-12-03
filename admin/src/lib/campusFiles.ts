@@ -6,9 +6,10 @@ export const CAMPUS_ID = 'hanyang-seoul';
 
 /**
  * Paths the server keeps. Same rule as the editor's dev server (packages/editor/server/campus-api.ts CAMPUS_PATH)
- * and the check in supabase/migrations/0006_campus_maps.sql. Floors are L1, L2 … and L-1, L-2 … below ground.
+ * and the check in supabase/migrations/0006_campus_maps.sql, widened by 0008 for festival-overlay.json (축제 오버레이).
+ * Floors are L1, L2 … and L-1, L-2 … below ground.
  */
-export const MAP_PATH = /^(campus\.json|outdoor\.geojson|connections\.geojson|buildings\/[A-Za-z0-9]+\/(building|L-?[1-9][0-9]*)\.geojson)$/;
+export const MAP_PATH = /^(festival-overlay\.json|campus\.json|outdoor\.geojson|connections\.geojson|buildings\/[A-Za-z0-9]+\/(building|L-?[1-9][0-9]*)\.geojson)$/;
 
 /** A file the user picked, in a shape tests can fake. `relativePath` is File.webkitRelativePath. */
 export interface PickedFile {

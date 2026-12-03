@@ -72,12 +72,13 @@ describe('festival display helpers and route intents', () => {
     expect(dayLabel({ ...DEMO_CONTENT.days[0]!, label: null }, 0)).toBe('DAY 1 · 10/1(목)');
     expect(won(38000)).toBe('38,000원'); expect(won(null)).toBeNull();
   });
-  it('turns guide flows and gates into searches, not invented pins', () => {
+  it('turns guide flows and gates into registered points, and searches when there is no point', () => {
     const guide = festivalGuide(DEMO_CONTENT.festivals[0]);
     const queue = guideFlowDestination(guide.flows[0]!);
-    expect(queue).toMatchObject({ nodeId: null, fromNodeId: null, flow: 'queue', searchTerm: '백남학술정보관', kind: 'stage', demo: true });
-    expect(guideFlowDestination(guide.flows[3]!, false)).toMatchObject({ flow: 'exit', searchTerm: '노천극장', demo: false });
-    expect(gateDestination(guide.gates[2]!)).toMatchObject({ name: '프렌즈존 GATE C', searchTerm: '역사관', nodeId: null });
+    expect(queue).toMatchObject({ nodeId: 'n_out_j0ij6x', fromNodeId: 'n_out_5bi5v6', flow: 'queue', searchTerm: '백남학술정보관', kind: 'stage', demo: true });
+    expect(guideFlowDestination(guide.flows[3]!, false)).toMatchObject({ flow: 'exit', searchTerm: '노천극장', demo: false, nodeId: null, fromNodeId: null });
+    expect(gateDestination(guide.gates[2]!)).toMatchObject({ name: '프렌즈존 GATE C', searchTerm: '역사관', nodeId: 'n_out_es2qym' });
+    expect(guideFlowDestination({ id: 'x', kind: 'queue', title: '대기열' })).toMatchObject({ nodeId: null, fromNodeId: null, flow: 'queue' });
     expect(guideFlowDestination({ id: 'x', kind: 'enter', title: '입장', nodeId: 'n1', fromNodeId: 'n0' })).toMatchObject({ nodeId: 'n1', fromNodeId: 'n0', flow: 'enter' });
   });
   it('carries the optional stall columns through snake_case rows', () => {

@@ -10,8 +10,8 @@ import type { Plugin } from 'vite';
 import { createElevationApi, type ElevationApiOptions } from './elevation-api.ts';
 
 const CAMPUS_ID = /^[a-z0-9][a-z0-9-]*$/;
-/** Every path a campus folder may contain (SPEC §4.3). Anything else is refused. */
-const CAMPUS_PATH = /^(campus\.json|outdoor\.geojson|connections\.geojson|buildings\/[A-Za-z0-9]+\/(building|L-?[1-9][0-9]*)\.geojson)$/;
+/** Every path a campus folder may contain (SPEC §4.3). Anything else is refused. 축제 오버레이는 지도 데이터가 아니라 표시 전용이지만 편집기가 읽고 쓴다. */
+const CAMPUS_PATH = /^(festival-overlay\.json|campus\.json|outdoor\.geojson|connections\.geojson|buildings\/[A-Za-z0-9]+\/(building|L-?[1-9][0-9]*)\.geojson)$/;
 /** Files the editor reads for its checks: overrides, calibration, observations. PUT writes overrides.json and observations/*.jsonl, never calibration.json (npm run calibrate makes it). */
 const EXTRA_PATH = /^(overrides\.json|calibration\.json|observations\/[^/]+\.jsonl)$/;
 const MAX_BODY_BYTES = 50 * 1024 * 1024;

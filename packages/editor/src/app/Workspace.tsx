@@ -80,6 +80,10 @@ import { AppDialogs, type Dialog } from './AppDialogs.tsx';
 import { commitSave, prepareSave } from './persist.ts';
 import { toolClicks } from './toolClicks.ts';
 import { useElevation } from './useElevation.ts';
+import { useFestival } from './useFestival.ts';
+import { FestivalPanel } from '../ui/FestivalPanel.tsx';
+import { FestivalPhoto, type AnchorDraft } from '../ui/FestivalPhoto.tsx';
+import type { FestivalView } from '../map/MapView.tsx';
 import { useInspection } from './useInspection.ts';
 import { useReports } from './useReports.ts';
 import { useShortcuts, type KeyBinding } from './useShortcuts.ts';
@@ -221,6 +225,15 @@ export function Workspace({ session }: { session: Session }) {
 
   const info = (text: string) => setNotice({ text, tone: 'info' });
   const fail = (text: string) => setNotice({ text, tone: 'error' });
+  // ---- 축제 오버레이(토글): 지도 데이터와 분리된 표시 전용 파일. 기본은 꺼짐 ----
+  const festival = useFestival(session, { info, fail, confirm: (q) => window.confirm(q) });
+  /** 사진으로 초안 만들기 창, 그 기준점들, 지도에서 자리를 누르기를 기다리는 기준점. */
+  const [festivalPhoto, setFestivalPhoto] = useState(false);
+  const [festivalAnchors, setFestivalAnchors] = useState<AnchorDraft[]>([]);
+  const [anchorPick, setAnchorPick] = useState<number | null>(null);
+  /** 지도에서 새 부스(사각형 두 모서리)·새 게이트 자리를 찍는 중. */
+  const [boothDraw, setBoothDraw] = useState(false);
+  const [gatePick, setGatePick] = useState(false);
   /** 사진 토글(관리자 웹 /map/ 서버 빌드): 지금 범위의 사진 지점 핀, 핀을 누르면 그 지점 사진 교체·삭제. */
   const photos = usePhotos(session.campusId, state.nodes, ui.scope);
   const [photoDelete, setPhotoDelete] = useState<PhotoRow | null>(null);
@@ -228,7 +241,9 @@ export function Workspace({ session }: { session: Session }) {
   const patchUi = (patch: Partial<UiState> | ((ui: UiState) => Partial<UiState>)) => setUi((u) => ({ ...u, ...(typeof patch === 'function' ? patch(u) : patch) }));
   const sync = () => setState(history.current());
 
-  const dirty = useMemo(() => state !== savedState && JSON.stringify(state) !== JSON.stringify(savedState), [state, savedState]);
+  const dataDirty = useMemo(() => state !== savedState && JSON.stringify(state) !== JSON.stringify(savedState), [state, savedState]);
+  /** 지도 데이터 또는 축제 오버레이에 저장하지 않은 변경이 있는가(Ctrl+S가 쓴다). */
+  const dirty = dataDirty || festival.dirty;
   const pendingMeasures = session.pendingObservations.length;
   useEffect(() => {
     if (!dirty && pendingMeasures === 0) return;
@@ -855,9 +870,14 @@ export function Workspace({ session }: { session: Session }) {
   /** Write the campus folder. Returns what was written, or null when the person declined to save despite check errors. */
   const persistCampus = async (queued: readonly Override[]) => {
     const save = prepareSave(session, state, queued);
+    // 축제 오버레이도 같이 저장한다(파일이 없으면 안 쓴다). 문제가 있으면 저장 전에 멈춘다.
+    const festivalFile = festival.fileText();
+    if (festivalFile && 'error' in festivalFile) throw new Error(festivalFile.error);
     if (save.errorCount > 0 && !window.confirm(`검사 오류가 ${save.errorCount}개 있습니다. 그래도 저장하시겠습니까?`)) return null;
-    const result = await saveCampus(session.campusId, save.files);
+    const files = festivalFile ? { ...save.files, [festivalFile.path]: festivalFile.text } : save.files;
+    const result = await saveCampus(session.campusId, files);
     commitSave(session, save);
+    if (festivalFile) festival.markSaved();
     setObsRev((v) => v + 1);
     setSavedState(state);
     return result;
@@ -887,7 +907,10 @@ export function Workspace({ session }: { session: Session }) {
 
   // ---- Keys (SPEC-v0.2 5.3). Tool and operation keys come from the registry; the rest belong to one tool or to the screen. ----
   const onEscape = () => {
-    if (outline) cancelOutline();
+    if (boothDraw) setBoothDraw(false);
+    else if (gatePick) setGatePick(false);
+    else if (anchorPick !== null) setAnchorPick(null);
+    else if (outline) cancelOutline();
     else if (plazaDraft) cancelPlazaEdit();
     else if (plazaMerge) cancelPlazaMerge();
     else if (copyPanel) setCopyPanel(null);
@@ -950,6 +973,50 @@ export function Workspace({ session }: { session: Session }) {
     [terrain3d, terrainGrid, terrainTiles, exaggeration],
   );
   const reportsOpen = ui.panelTab === 'reports';
+  /**
+   * 지도에 넘기는 축제 오버레이 편집 값. 토글이 켜지고 오버레이가 있을 때만 값이 있다(꺼지면 지도가 아무것도 그리지 않고
+   * 클릭도 받지 않아 평소 지도 편집을 방해하지 않는다). 함수는 ref로 최신 화면 상태를 본다(값이 바뀜에 따라 다시 만들지 않게).
+   */
+  const festivalLatest = useRef(festival);
+  festivalLatest.current = festival;
+  const festivalView = useMemo<FestivalView | null>(() => {
+    if (!festival.enabled || !festival.overlay) return null;
+    const m = () => festivalLatest.current;
+    return {
+      overlay: festival.overlay,
+      selection: festival.selection,
+      onSelect: (hit) => m().select(hit),
+      onMoveVertex: (index, to) => m().moveVertex(index, to),
+      onMoveItem: (dLng, dLat) => m().moveSelectedBy(dLng, dLat),
+      onInsertVertex: (side, at) => m().insertVertex(side, at),
+      onRemoveVertex: (index) => m().removeVertex(index),
+      drawBooth: boothDraw,
+      onBoothDrawn: (a, b) => {
+        setBoothDraw(false);
+        m().addBoothRectangle(a, b);
+      },
+      onPickPoint: gatePick
+        ? (at) => {
+          setGatePick(false);
+          m().addGateAt(at);
+        }
+        : anchorPick !== null
+          ? (at) => {
+            const index = anchorPick;
+            setAnchorPick(null);
+            setFestivalAnchors((list) => list.map((a, i) => (i === index ? { ...a, map: at } : a)));
+          }
+          : null,
+    };
+  }, [festival.enabled, festival.overlay, festival.selection, boothDraw, gatePick, anchorPick]);
+  // 토글을 끄면 지도에서 찍던 모드도 같이 끈다.
+  useEffect(() => {
+    if (festival.enabled) return;
+    setBoothDraw(false);
+    setGatePick(false);
+    setAnchorPick(null);
+    setFestivalPhoto(false);
+  }, [festival.enabled]);
   const highlight = useMemo(
     () => new Set([ui.pickFrom, ...ui.selection, ...(inStrip ? strip.edgeIds : []), ...(reportsOpen ? reports.highlight : [])].filter((id): id is string => !!id)),
     [ui.pickFrom, ui.selection, inStrip, strip.edgeIds, reportsOpen, reports.highlight],
@@ -1159,6 +1226,13 @@ export function Workspace({ session }: { session: Session }) {
         onChange={patchUi}
         onSave={() => void onSave()}
         onHelp={() => setHelpOpen(true)}
+        festivalOn={festival.enabled}
+        festivalDirty={festival.dirty}
+        onFestival={() => {
+          // 켜면 그리기 도구(펜)를 먼저 끈다: 지도 클릭이 축제 편집으로 가므로 그리던 도형이 겹치지 않게.
+          if (!festival.enabled && (ui.tool === 'path' || ui.tool === 'building' || ui.tool === 'plaza' || ui.tool === 'breakline')) setTool('select');
+          festival.toggle();
+        }}
       />
       <div className="map-area">
         <MapView
@@ -1214,7 +1288,41 @@ export function Workspace({ session }: { session: Session }) {
           beginHandleDrag={beginHandleDrag}
           onHandleRefused={fail}
           onDragEnd={onDragEnd}
+          festival={festivalView}
         />
+        {festival.enabled && festival.overlay && (
+          <FestivalPanel
+            manager={festival}
+            campusName={session.meta.name}
+            onClose={festival.toggle}
+            onOpenPhoto={() => setFestivalPhoto((open) => !open)}
+            boothDraw={boothDraw}
+            onBoothDraw={setBoothDraw}
+            gatePick={gatePick}
+            onGatePick={setGatePick}
+            photoOpen={festivalPhoto}
+          />
+        )}
+        {festival.enabled && festivalPhoto && festival.overlay && (
+          <FestivalPhoto
+            campusId={session.campusId}
+            festivalId={festival.overlay.festival_id ?? null}
+            name={festival.overlay.name ?? null}
+            gates={festival.overlay.gates}
+            buildings={Object.values(state.buildings).map((b) => ({ id: b.id, name: b.props.name, ring: b.polygon[0] ?? [] })).filter((b) => b.ring.length >= 3)}
+            center={session.meta.center}
+            anchors={festivalAnchors}
+            onAnchors={(list) => { setFestivalAnchors(list); setAnchorPick(null); }}
+            anchorPick={anchorPick}
+            onPickMap={setAnchorPick}
+            onApply={(overlay, warnings) => {
+              festival.applyDraft(overlay, warnings, (q) => window.confirm(q));
+              setFestivalPhoto(false);
+              setAnchorPick(null);
+            }}
+            onClose={() => { setFestivalPhoto(false); setAnchorPick(null); }}
+          />
+        )}
         {crossFrom && (
           <CrossPicker
             tool={ui.tool as 'bridge' | 'escalator'}

@@ -28,6 +28,9 @@ import {
   plazaEditGeoJSON, plazaMergeGeoJSON,
   type BreaklineShape, type OutlineHover, type PlazaHover, type PlazaMergeSide, type RouteLine,
 } from './layers.ts';
+import { FESTIVAL_EDIT_SOURCE, FESTIVAL_SOURCE, festivalEditGeoJSON, festivalGeoJSON, festivalLayers } from './festivalLayers.ts';
+import { festivalEditable, festivalHitAt, type FestivalSelection } from '../model/festival.ts';
+import type { FestivalOverlay } from '@campo/core';
 import { WebMercatorViewport, type Layer } from '@deck.gl/core';
 import { PathLayer } from '@deck.gl/layers';
 import { MapboxOverlay } from '@deck.gl/mapbox';
@@ -64,6 +67,30 @@ export interface BreaklineEditView {
   onMovePoint: (id: string, index: number, to: Position) => void;
   /** A segment of the selected line was clicked: a point at the foot on it. */
   onInsertPoint: (id: string, segment: number, at: Position) => void;
+}
+
+/**
+ * 축제 오버레이(게이트·대기열 줄·부스 블록)와 그 편집. 값이 있을 때만(토글이 켜졌을 때) 지도에 그리고 클릭·끌기를 받는다.
+ * 꺼져 있으면 지도는 평소처럼 지도 데이터만 다룬다.
+ */
+export interface FestivalView {
+  overlay: FestivalOverlay;
+  selection: FestivalSelection;
+  /** 지도 클릭이 고른 것(빈 곳이면 null). */
+  onSelect: (hit: FestivalSelection) => void;
+  /** 고른 것의 꼭짓점을 끌어 놓았다. */
+  onMoveVertex: (index: number, to: Position) => void;
+  /** 고른 것(부스)을 통째로 끌어 놓았다(경도·위도 차). */
+  onMoveItem?: (dLng: number, dLat: number) => void;
+  /** 고른 것의 변을 우클릭했다: 그 자리에 꼭짓점을 더한다. */
+  onInsertVertex: (side: number, at: Position) => void;
+  /** 고른 것의 꼭짓점을 우클릭했다: 지운다. */
+  onRemoveVertex: (index: number) => void;
+  /** 새 부스: 지도의 두 모서리를 차례로 누르는 중이면 true. */
+  drawBooth?: boolean;
+  onBoothDrawn?: (a: Position, b: Position) => void;
+  /** 사진 기준점·새 게이트 자리 맞추기: 값이 있으면 지도 클릭이 고르기 대신 그 자리를 넘긴다. */
+  onPickPoint?: ((at: Position) => void) | null;
 }
 
 /** A right-click on a drawn line: which line, and the point or the segment (with the foot on it) under the pointer. */
@@ -216,6 +243,8 @@ interface Props {
   /** The pin whose panel is open (drawn pressed). */
   photoPinOpen?: string | null;
   onPhotoPin?: (nodeId: string) => void;
+  /** 축제 오버레이 편집(토글이 켜졌을 때). null/undefined: 꺼짐 — 아무것도 그리지 않고 클릭도 받지 않는다. */
+  festival?: FestivalView | null;
 }
 
 /** How far the map tilts in the 3D views, and how long the tilt (and the way back to flat) takes. */
@@ -323,6 +352,28 @@ export function MapView(props: Props) {
     }
     (map.getSource(PLAZA_MERGE_SOURCE) as GeoJSONSource | undefined)?.setData(plazaMergeGeoJSON(sides));
   });
+
+  /** 축제 오버레이: 꼭짓점 또는 고른 부스 전체를 끄는 동안의 점(놓으면 데이터가 바뀌어 다시 그린다). */
+  const festivalDrag = useRef<
+    | { kind: 'vertex'; index: number; points: Position[] }
+    | { kind: 'item'; points: Position[]; start: Position; origin: Position[] }
+    | null
+  >(null);
+  /** 새 부스: 지도에서 찍은 첫 모서리(두 번째를 찍으면 사각형이 된다). */
+  const boothFirst = useRef<Position | null>(null);
+  const pushFestival = () => whenReady((map) => {
+    const f = latest.current.festival;
+    (map.getSource(FESTIVAL_SOURCE) as GeoJSONSource | undefined)?.setData(festivalGeoJSON(f?.overlay ?? null));
+    (map.getSource(FESTIVAL_EDIT_SOURCE) as GeoJSONSource | undefined)?.setData(festivalEditGeoJSON(f?.overlay ?? null, f?.selection ?? null, festivalDrag.current?.points));
+  });
+  /** 지금 고른 것의 꼭짓점·변(끄는 동안이면 옮긴 자리로). */
+  const festivalTarget = () => {
+    const f = latest.current.festival;
+    if (!f) return null;
+    const editable = festivalEditable(f.overlay, f.selection);
+    if (!editable) return null;
+    return { editable, points: festivalDrag.current?.points ?? editable.points };
+  };
 
   useEffect(() => {
     const map = new MapLibreMap({
@@ -507,6 +558,37 @@ export function MapView(props: Props) {
       map.getCanvas().style.cursor = !latest.current.plazaEdit ? '' : h?.kind === 'corner' ? (plazaDrag.current ? 'grabbing' : 'grab') : h?.kind === 'side' ? 'copy' : '';
     };
 
+    // ---- 축제 오버레이: 고른 것의 꼭짓점·변 under a screen point ----
+    const festivalVertexAt = (point: ScreenPoint): { index: number; at: ScreenPoint } | null => {
+      const t = festivalTarget();
+      if (!t) return null;
+      let best: { index: number; at: ScreenPoint } | null = null;
+      let bestD = CORNER_PX;
+      t.points.forEach((p, index) => {
+        const s = toScreen(p);
+        const d = Math.hypot(s.x - point.x, s.y - point.y);
+        if (d <= bestD) {
+          bestD = d;
+          best = { index, at: s };
+        }
+      });
+      return best;
+    };
+    const festivalSideAt = (point: ScreenPoint): { side: number; foot: ScreenPoint } | null => {
+      const t = festivalTarget();
+      if (!t) return null;
+      let best: { side: number; foot: ScreenPoint } | null = null;
+      let bestD = SIDE_PX;
+      t.editable.sides.forEach(([a, b], side) => {
+        const f = footOnSegment(point, toScreen(a), toScreen(b));
+        if (f.dist <= bestD) {
+          bestD = f.dist;
+          best = { side, foot: f.point };
+        }
+      });
+      return best;
+    };
+
     // ---- 평지 합치기: the plaza side under a screen point (nearest over every plaza) ----
     const plazaSideAt = (point: ScreenPoint): PlazaSideHit | null => {
       const st = latest.current.state;
@@ -676,6 +758,24 @@ export function MapView(props: Props) {
     map.on('click', (e) => {
       if (latest.current.outline) return; // 외곽선 수정 works with drags and right-clicks only
       if (latest.current.plazaEdit) return; // 평지 모양 수정 too
+      const fest = latest.current.festival;
+      if (fest) {
+        // 사진 기준점·새 게이트 자리 맞추기: 그 자리를 넘기고 고르기는 하지 않는다.
+        if (fest.onPickPoint) return fest.onPickPoint(toMap(e.point));
+        // 새 부스: 두 모서리를 차례로 찍으면 그 사각형이 부스가 된다.
+        if (fest.drawBooth) {
+          const corner = toMap(e.point);
+          if (boothFirst.current === null) {
+            boothFirst.current = corner;
+          } else {
+            const first = boothFirst.current;
+            boothFirst.current = null;
+            fest.onBoothDrawn?.(first, corner);
+          }
+          return;
+        }
+        return fest.onSelect(festivalHitAt(fest.overlay, toScreen, e.point, PICK_PX));
+      }
       if (latest.current.plazaMerge) {
         // 평지 합치기: the side under the click (a miss is reported so the status line can say how to pick).
         return latest.current.plazaMerge.onClick(plazaSideAt(e.point));
@@ -735,6 +835,14 @@ export function MapView(props: Props) {
         if (h?.kind === 'corner') pe.onRemove(h.ring, h.index);
         else if (h?.kind === 'side') pe.onInsert(h.ring, h.index, toMap(h.foot));
         return;
+      }
+      const fest = latest.current.festival;
+      if (fest) {
+        const v = festivalVertexAt(e.point);
+        if (v) return fest.onRemoveVertex(v.index);
+        const side = festivalSideAt(e.point);
+        if (side) return fest.onInsertVertex(side.side, toMap(side.foot));
+        return fest.onSelect(null);
       }
       // A drawing tool keeps the right button to itself only while a shape is being drawn.
       if (DRAW_MODE[latest.current.tool] && (curvePen() ? curve.current !== null : drawingNow())) return;
@@ -902,6 +1010,28 @@ export function MapView(props: Props) {
         }
         return;
       }
+      const fest = latest.current.festival;
+      if (fest && !latest.current.plazaMerge) {
+        const h = e.originalEvent.button === 0 ? festivalVertexAt(e.point) : null;
+        const t = festivalTarget();
+        if (h && t) {
+          e.preventDefault(); // the map must not pan while a festival vertex is pulled
+          festivalDrag.current = { kind: 'vertex', index: h.index, points: t.points.map((p): Position => [p[0], p[1]]) };
+          map.getContainer().setAttribute('data-dragging', 'true');
+          map.getCanvas().style.cursor = 'grabbing';
+          return;
+        }
+        // 고른 부스 안을 누르면 부스 전체를 끈다(꼭짓점이 아닌 곳).
+        if (t?.editable.kind === 'booth' && e.originalEvent.button === 0
+          && festivalHitAt(fest.overlay, toScreen, e.point, PICK_PX)?.kind === 'booth') {
+          e.preventDefault();
+          const origin = t.points.map((p): Position => [p[0], p[1]]);
+          festivalDrag.current = { kind: 'item', points: origin.map((p): Position => [p[0], p[1]]), start: toMap(e.point), origin };
+          map.getContainer().setAttribute('data-dragging', 'true');
+          map.getCanvas().style.cursor = 'grabbing';
+        }
+        return; // the map still pans with the left button elsewhere
+      }
       if (latest.current.plazaMerge && e.originalEvent.button === 0) return; // a click picks a side; the map must not pan
       if (e.originalEvent.button === 0 && LINE_EDIT_TOOLS.has(latest.current.tool)) {
         const sel = drawnLine(latest.current.breaklineEdit.selected);
@@ -998,6 +1128,29 @@ export function MapView(props: Props) {
         }
         return;
       }
+      // 축제 오버레이: 다른 편집 모드(외곽선·평지)가 켜져 있으면 그쪽이 먼저다.
+      if (!latest.current.plazaMerge) {
+        const fd = festivalDrag.current;
+        if (fd?.kind === 'vertex') {
+          fd.points[fd.index] = toMap(e.point);
+          pushFestival();
+          return;
+        }
+        if (fd?.kind === 'item') {
+          const now = toMap(e.point);
+          const [dx, dy] = [now[0] - fd.start[0], now[1] - fd.start[1]];
+          fd.points = fd.origin.map((p): Position => [p[0] + dx, p[1] + dy]);
+          pushFestival();
+          return;
+        }
+        const fest = latest.current.festival;
+        if (fest) {
+          // Only the cursor here: a drag on the map still pans it.
+          const v = festivalVertexAt(e.point);
+          map.getCanvas().style.cursor = v ? 'grab' : festivalSideAt(e.point) ? 'copy' : fest.drawBooth ? 'crosshair' : '';
+          return;
+        }
+      }
       if (box) {
         const x = Math.min(box.x, e.point.x);
         const y = Math.min(box.y, e.point.y);
@@ -1055,6 +1208,16 @@ export function MapView(props: Props) {
         latest.current.plazaEdit?.onMove(pd.ring, pd.index, hit ? hit.position : toMap(e.point));
         return;
       }
+      const fd = festivalDrag.current;
+      if (fd) {
+        festivalDrag.current = null;
+        map.getContainer().removeAttribute('data-dragging');
+        map.getCanvas().style.cursor = '';
+        const to = toMap(e.point);
+        if (fd.kind === 'vertex') latest.current.festival?.onMoveVertex(fd.index, to);
+        else latest.current.festival?.onMoveItem?.(to[0] - fd.start[0], to[1] - fd.start[1]);
+        return;
+      }
       press = null;
       endBox(e);
       if (!drag) return;
@@ -1075,6 +1238,12 @@ export function MapView(props: Props) {
     // Released outside the map: the map never saw it, so put the node back.
     const onWindowUp = () => {
       if (lineDrag) endLineDrag(false); // let go outside the map: the point goes back
+      if (festivalDrag.current) {
+        // Let go outside the map: the vertex goes back to where it was.
+        festivalDrag.current = null;
+        map.getContainer().removeAttribute('data-dragging');
+        pushFestival();
+      }
       if (outlineDrag.current) {
         // Let go outside the map: the corner goes back.
         outlineDrag.current = null;
@@ -1204,6 +1373,8 @@ export function MapView(props: Props) {
       map.addSource(PLAZA_EDIT_SOURCE, { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
       map.addSource(PLAZA_MERGE_SOURCE, { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
       map.addSource(SNAP_SOURCE, { type: 'geojson', data: snapGeoJSON(null) });
+      map.addSource(FESTIVAL_SOURCE, { type: 'geojson', data: festivalGeoJSON(latest.current.festival?.overlay ?? null) });
+      map.addSource(FESTIVAL_EDIT_SOURCE, { type: 'geojson', data: festivalEditGeoJSON(latest.current.festival?.overlay ?? null, latest.current.festival?.selection ?? null) });
       registerPictograms(map);
       registerBreaklineTooth(map);
       registerBeltIcons(map);
@@ -1223,6 +1394,8 @@ export function MapView(props: Props) {
       for (const layer of PLAZA_EDIT_LAYERS) map.addLayer(layer);
       for (const layer of PLAZA_MERGE_LAYERS) map.addLayer(layer);
       for (const layer of SNAP_LAYERS) map.addLayer(layer);
+      // 축제 오버레이: 지도 데이터 위, 편집 손잡이까지 한 번에(토글이 꺼져 있으면 빈 자료라 아무것도 보이지 않는다).
+      for (const layer of festivalLayers(map.getCenter().lat)) map.addLayer(layer);
 
       // Terra Draw reads positions through its adapter: with 지형 3D on, the shape is drawn on the relief under the cursor.
       class SurfaceAdapter extends TerraDrawMapLibreGLAdapter<MapLibreMap> {
@@ -1487,6 +1660,13 @@ export function MapView(props: Props) {
     if (!props.plazaMerge) mergeHover.current = null;
     pushPlazaMerge();
   }, [props.plazaMerge]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // 축제 오버레이: 토글이 바뀌거나 고른 것·값이 바뀌면 다시 그린다. 끄면 빈 자료라 지도에서 사라진다.
+  useEffect(() => {
+    festivalDrag.current = null;
+    if (!props.festival?.drawBooth) boothFirst.current = null;
+    pushFestival();
+  }, [props.festival]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     whenReady(() => drawRef.current?.setModeStyles('linestring', lineStyles(tool === 'breakline' ? ELEVATION_COLORS.breakline : KIND_COLOR[outdoorKind])));

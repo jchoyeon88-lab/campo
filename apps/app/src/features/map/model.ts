@@ -15,9 +15,17 @@ export function placeDetail(place: CampusPlace, buildings: readonly CampusBuildi
   const floor = place.level === null ? null : place.level < 0 ? `지하 ${-place.level}층` : `${place.level}층`;
   return [building, floor, place.roomRef ? `${place.roomRef}호` : null].filter(Boolean).join(' · ') || '캠퍼스 야외';
 }
-export function searchPlaces(places: readonly CampusPlace[], buildings: readonly CampusBuilding[], query: string): CampusPlace[] {
+/** 검색에서 뺄 지점(축제 오버레이 전용 게이트·대기열 지점 등)과, 결과를 자르는 최대 개수. */
+export interface SearchOptions {
+  excludeIds?: ReadonlySet<string> | readonly string[] | null;
+}
+export function searchPlaces(places: readonly CampusPlace[], buildings: readonly CampusBuilding[], query: string, options: SearchOptions = {}): CampusPlace[] {
   const words = query.trim().toLocaleLowerCase('ko').split(/\s+/).filter(Boolean);
+  const excluded = options.excludeIds == null
+    ? null
+    : options.excludeIds instanceof Set ? options.excludeIds : new Set(options.excludeIds as readonly string[]);
   return places.filter((place) => {
+    if (excluded !== null && excluded.has(place.id)) return false;
     const text = `${place.name} ${placeDetail(place, buildings)}`.toLocaleLowerCase('ko');
     return words.every((word) => text.includes(word));
   }).sort((a, b) => `${placeDetail(a, buildings)} ${a.name}`.localeCompare(`${placeDetail(b, buildings)} ${b.name}`, 'ko'));

@@ -24,13 +24,13 @@ type Status = { kind: 'ok' | 'error'; text: string } | null;
 const PAGE = 500;
 
 /** Every row of the campus, page by page. */
-async function loadServerFiles(): Promise<ServerFile[]> {
+async function loadServerFiles(campusId: string = CAMPUS_ID): Promise<ServerFile[]> {
   const all: ServerFile[] = [];
   for (let from = 0; ; from += PAGE) {
     const { data, error } = await supabase
       .from('campus_map_files')
       .select('path,text,updated_at')
-      .eq('campus_id', CAMPUS_ID)
+      .eq('campus_id', campusId)
       .order('path')
       .range(from, from + PAGE - 1);
     if (error) throw error;
@@ -39,7 +39,8 @@ async function loadServerFiles(): Promise<ServerFile[]> {
   }
 }
 
-export function MapFilesPanel() {
+/** `campusId`: 어느 캠퍼스의 파일을 다룰지(축제 지도는 hanyang-seoul-festival). */
+export function MapFilesPanel({ campusId = CAMPUS_ID }: { campusId?: string }) {
   const [server, setServer] = useState<ServerFile[] | null>(null);
   const [serverError, setServerError] = useState<string | null>(null);
   const [scan, setScan] = useState<FolderScan | null>(null);
@@ -57,7 +58,7 @@ export function MapFilesPanel() {
   const refresh = useCallback(async (): Promise<ServerFile[] | null> => {
     setBusy('load');
     try {
-      const rows = await loadServerFiles();
+      const rows = await loadServerFiles(campusId);
       setServer(rows);
       setServerError(null);
       return rows;
@@ -67,7 +68,7 @@ export function MapFilesPanel() {
     } finally {
       setBusy(null);
     }
-  }, []);
+  }, [campusId]);
 
   useEffect(() => {
     void refresh();
@@ -86,7 +87,7 @@ export function MapFilesPanel() {
     setBusy('read');
     try {
       const picked = Array.from(list, (f) => ({ relativePath: f.webkitRelativePath || f.name, size: f.size, read: () => f.text() }));
-      const result = await scanFolder(picked);
+      const result = await scanFolder(picked, campusId);
       if ('error' in result) setStatus({ kind: 'error', text: result.error });
       else setScan(result);
     } finally {
@@ -103,7 +104,7 @@ export function MapFilesPanel() {
     setBusy('upload');
     setStatus(null);
     const { data, error } = await supabase.rpc('save_campus_map', {
-      p_campus_id: CAMPUS_ID,
+      p_campus_id: campusId,
       p_files: scan.files,
       p_expected: stateOf(server),
       p_prune: prune,
@@ -131,19 +132,19 @@ export function MapFilesPanel() {
     setBusy('zip');
     setStatus(null);
     try {
-      const rows = await loadServerFiles();
+      const rows = await loadServerFiles(campusId);
       if (rows.length === 0) {
         setStatus({ kind: 'error', text: '서버에 지도가 없습니다.' });
         return;
       }
-      const entries = Object.fromEntries(Object.entries(zipEntries(rows)).map(([name, text]) => [name, strToU8(text)]));
+      const entries = Object.fromEntries(Object.entries(zipEntries(rows, campusId)).map(([name, text]) => [name, strToU8(text)]));
       const blob = new Blob([zipSync(entries, { level: 6 })], { type: 'application/zip' });
       const a = document.createElement('a');
       a.href = URL.createObjectURL(blob);
-      a.download = zipName(new Date());
+      a.download = zipName(new Date(), campusId);
       a.click();
       setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
-      setStatus({ kind: 'ok', text: `내려받았습니다(파일 ${rows.length}개). 압축을 풀면 ${CAMPUS_ID} 폴더가 나옵니다.` });
+      setStatus({ kind: 'ok', text: `내려받았습니다(파일 ${rows.length}개). 압축을 풀면 ${campusId} 폴더가 나옵니다.` });
     } catch (e) {
       setStatus({ kind: 'error', text: koreanError(e as { message?: string; code?: string }) });
     } finally {
@@ -183,7 +184,7 @@ export function MapFilesPanel() {
           </label>
         </div>
         <p className="hint">
-          PC의 <code>data/campuses/{CAMPUS_ID}</code> 폴더를 고르세요. 브라우저가 "파일을 업로드할까요?"라고 물으면 업로드를 누르면 됩니다.
+          PC의 <code>data/campuses/{campusId}</code> 폴더를 고르세요. 브라우저가 "파일을 업로드할까요?"라고 물으면 업로드를 누르면 됩니다.
           그 단계에서는 아직 서버로 보내지 않고, 아래 비교 목록을 보고 "서버에 올리기"를 눌러야 올라갑니다.
         </p>
         {status && <p className={`status ${status.kind}`}>{status.text}</p>}

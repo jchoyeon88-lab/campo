@@ -5,11 +5,13 @@ import { useEffect, useRef } from 'react';
 
 interface Props {
   visible: boolean;
+  /** 어느 캠퍼스를 열지: hanyang-seoul(일반 지도) 또는 hanyang-seoul-festival(축제 지도·오버레이). */
+  campus: string;
   /** Bumped by "편집 화면 다시 불러오기": reloads the page inside, so the editor's own "저장하지 않은 변경" question still runs. */
   reload: number;
 }
 
-export function MapEditorFrame({ visible, reload }: Props) {
+export function MapEditorFrame({ visible, campus, reload }: Props) {
   const frame = useRef<HTMLIFrameElement>(null);
   const lastReload = useRef(reload);
 
@@ -28,5 +30,6 @@ export function MapEditorFrame({ visible, reload }: Props) {
       </div>
     ) : null;
   }
-  return <iframe ref={frame} className="map-frame" src={`${import.meta.env.BASE_URL}map/`} title="지도 편집기" hidden={!visible} />;
+  // 캠퍼스가 바뀌면 iframe을 새로 만든다(다른 캠퍼스의 편집 화면이 섞이지 않게). App이 그 전에 묻는다.
+  return <iframe key={campus} ref={frame} className="map-frame" src={`${import.meta.env.BASE_URL}map/?campus=${encodeURIComponent(campus)}`} title="지도 편집기" hidden={!visible} />;
 }

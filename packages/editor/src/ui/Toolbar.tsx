@@ -25,10 +25,15 @@ interface Props {
   onChange: (patch: Partial<UiState>) => void;
   onSave: () => void;
   onHelp: () => void;
+  /** 축제 오버레이 토글(ON일 때만 지도에 게이트·대기열·부스가 보이고 편집된다). */
+  festivalOn: boolean;
+  /** 저장하지 않은 축제 오버레이 편집이 있다(버튼에 점을 찍어 알린다). */
+  festivalDirty: boolean;
+  onFestival: () => void;
 }
 
 
-export function Toolbar({ ui, operations, toolForm, campusName, canSave, saving, onTool, onOperation, onChange, onSave, onHelp }: Props) {
+export function Toolbar({ ui, operations, toolForm, campusName, canSave, saving, onTool, onOperation, onChange, onSave, onHelp, festivalOn, festivalDirty, onFestival }: Props) {
   const Options = TOOL_OPTIONS[ui.tool];
   const section = (group: (typeof TOOLBAR_GROUPS)[number]) => (
           <section key={group.id} className="toolbar-section" data-group={group.id} role="group" aria-labelledby={`toolbar-${group.id}`}>
@@ -84,6 +89,18 @@ export function Toolbar({ ui, operations, toolForm, campusName, canSave, saving,
         <div className="toolbar-row toolbar-row-ops">
           {TOOLBAR_GROUPS.slice(1).map(section)}
         <div className="toolbar-end">
+          <button
+            type="button"
+            className="festival-toggle"
+            aria-pressed={festivalOn}
+            aria-label={festivalOn ? '축제 오버레이 편집 켜짐' : '축제 오버레이 편집 꺼짐'}
+            title={festivalOn
+              ? '축제 오버레이를 끕니다. 게이트·대기열·부스가 지도에서 사라지고 평소 지도 편집으로 돌아갑니다.'
+              : '축제 기간에만 보이는 게이트·대기열 줄·부스 블록을 지도에 보이고 편집합니다.'}
+            onClick={onFestival}
+          >
+            축제{festivalOn ? ' 켜짐' : ' 꺼짐'}{festivalDirty && <span className="festival-dot" aria-hidden="true" />}
+          </button>
           <label className="basemap" title="따라 그릴 배경 지도를 고릅니다.">
             배경
             <select value={ui.basemap} onChange={(e) => onChange({ basemap: e.target.value as BasemapId })}>

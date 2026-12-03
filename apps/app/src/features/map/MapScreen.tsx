@@ -7,8 +7,12 @@ import { EMPTY_PHOTO_CATALOG } from '../../contracts.ts';
 import { routeAlongPhotos } from '../../photos/routeAlongPhotos.ts';
 import { combineRoundTrip, photoSpots as spotsOf, pinTapAction, placeLookup, roadviewFrames, spotFrame, stepMarkerGroups, type MarkerGroup, type PhotoSpot, type RoadviewFrame } from '../../photos/roadviewModel.ts';
 import { headingLabel } from '../../photos/demoPhotoArt.ts';
-import { useCampusRefreshing } from '../../hooks/useCampusBundle.ts';
+import { useCampusRefreshing, useFestivalCampusRefreshing } from '../../hooks/useCampusBundle.ts';
 import { useCampusData } from '../../hooks/useCampusData.ts';
+import { useFestivalCampus } from '../../hooks/useFestivalCampus.ts';
+import { useFestivalOverlay } from '../../hooks/useFestivalOverlay.ts';
+import { drawnOverlay, festivalOverlayFrame, festivalSearchExclusions, gateIdForNodes, overlayNotice, type FestivalGateView } from '../festival/overlay.ts';
+import { campusScopeOf } from '../../campus/scope.ts';
 import { useCampusAutoRefresh } from './useCampusAutoRefresh.ts';
 import { useCampusRoute } from '../../hooks/useCampusRoute.ts';
 import { useGpsMatcher } from '../../hooks/useGpsMatcher.ts';
@@ -76,11 +80,24 @@ export function MapScreen({ active = true, photoCatalog = EMPTY_PHOTO_CATALOG, p
   const intentState = useAppSelector((s) => s.intent);
   const favorites = useAppSelector((s) => s.favorites);
   const [demo, setDemo] = useState<DemoData>('none');
-  const data = useCampusData(demo === 'none' ? undefined : DEMO_BUNDLE[demo]);
+  // 일반 지도(hanyang-seoul)는 지도·길찾기 탭이 늘 쓰는 지도고, 축제 전용 지도(hanyang-seoul-festival)는
+  // 축제 탭에서 시작한 길찾기를 보는 동안만 `data`가 되어 지도·경로·장소가 그 지도 기준으로 그려진다.
+  const base = useCampusData(demo === 'none' ? undefined : DEMO_BUNDLE[demo]);
+  const festivalCampus = useFestivalCampus();
+  // 축제 오버레이(게이트 색·대기열 줄·부스 블록)는 축제 탭에서 들어온 지도에서만 쓴다(서버 우선, 없으면 앱 번들).
+  const overlayState = useFestivalOverlay();
+  /** 지금 보는 경로가 축제 탭에서 시작한 것인가(그때만 축제 전용 지도를 쓴다). 경로를 닫거나 지도에서 출발·도착을 고르면 끈다. */
+  const [festivalRoute, setFestivalRoute] = useState(false);
+  const data = demo === 'none' && festivalRoute ? festivalCampus : base;
   // 서버 지도: 앱이 포그라운드로 돌아오면 10분 지난 것만 다시 받고, 시트의 "지도 새로고침"은 바로 다시 받는다.
-  const mapRefreshing = useCampusRefreshing();
+  // 두 Hook은 무조건 먼저 부른다. `a() || b()`로 쓰면 앞이 true일 때 뒤 Hook이 불리지 않아 Hook 순서가 바뀐다.
+  const baseRefreshing = useCampusRefreshing();
+  const festivalRefreshing = useFestivalCampusRefreshing();
+  const mapRefreshing = baseRefreshing || festivalRefreshing;
   useCampusAutoRefresh(demo === 'none');
   const [view, setView] = useState<'home' | 'plan'>('home');
+  /** 지도에서 직접 누른 축제 게이트(축제 탭에서 들어와 그 게이트·대기열로 길을 찾을 때는 경로의 지점으로 정해진다). */
+  const [gateFocus, setGateFocus] = useState<string | null>(null);
   const [from, setFrom] = useState<CampusPlace | null>(null);
   const [to, setTo] = useState<CampusPlace | null>(null);
   const [mode, setMode] = useState<TravelMode>(defaultMode);
@@ -188,7 +205,19 @@ export function MapScreen({ active = true, photoCatalog = EMPTY_PHOTO_CATALOG, p
   const stepFocus = useMemo(() => (card && card.coordinates.length >= 2 ? { key: `${navIndex}:${shownRoute?.nodeIds.join(',') ?? ''}:${shownRoute?.distanceM ?? 0}`, coordinates: card.coordinates, bearingDeg: card.bearingDeg } : null), [card, navIndex, shownRoute]);
   // Photo pins of the step shown during navigation (the first one also shows as the bubble).
   const navGroups = useMemo(() => (card ? stepMarkerGroups(stepPhotos.map((s) => (s.stepIndex === card.index ? s : { ...s, photo: null })), shownRoute?.steps.length ?? 0, trip?.backFrom ?? null) : []), [card, stepPhotos, shownRoute, trip]);
-  const matches = useMemo(() => searchPlaces(data.places, data.buildings, query), [data.places, data.buildings, query]);
+  // 축제 오버레이: 축제 탭에서 들어온 지도에서만 그린다(일반 지도 화면에는 게이트·대기열이 뜨지 않는다).
+  // 초안(draft: true)을 감추는 설정이면 overlayDrawn이 null이라 지도·검색에서 모두 빠진다.
+  const festivalLive = demo === 'none' && festivalRoute;
+  const overlayDrawn = drawnOverlay(overlayState);
+  // 고른 게이트: 지도에서 누른 게이트, 없으면 지금 경로의 출발·도착 지점이 가리키는 게이트(게이트로 길찾기·대기열 동선).
+  const selectedGateId = useMemo(() => (festivalLive ? gateFocus ?? gateIdForNodes(overlayDrawn, [to?.id, from?.id]) : null), [festivalLive, gateFocus, overlayDrawn, to?.id, from?.id]);
+  const festivalFrame = useMemo(() => (festivalLive ? festivalOverlayFrame(overlayDrawn, selectedGateId) : null), [festivalLive, overlayDrawn, selectedGateId]);
+  const festivalView = useMemo(() => (festivalLive && overlayDrawn ? { overlay: overlayDrawn, selectedGateId, draft: overlayState.draft } : null), [festivalLive, overlayDrawn, selectedGateId, overlayState.draft]);
+  // 지도 검색 분리: 축제 시즌 스위치가 꺼져 있으면 게이트·대기열 시작 지점은 검색되지 않는다.
+  const searchExclusions = useMemo(() => festivalSearchExclusions(overlayDrawn), [overlayDrawn]);
+  const festivalStatus = festivalLive ? overlayNotice(overlayState) : null;
+  const gateCard: FestivalGateView | null = festivalLive && gateFocus !== null ? festivalFrame?.gates.find((gate) => gate.id === gateFocus) ?? null : null;
+  const matches = useMemo(() => searchPlaces(data.places, data.buildings, query, { excludeIds: searchExclusions }), [data.places, data.buildings, query, searchExclusions]);
   const scopePlaces = useMemo(() => placesInScope(data.places, buildingId, level), [data.places, buildingId, level]);
   const visiblePlaces = placesExpanded ? scopePlaces : scopePlaces.slice(0, 20);
   useEffect(() => setPlacesExpanded(false), [buildingId, level, demo]);
@@ -219,7 +248,7 @@ export function MapScreen({ active = true, photoCatalog = EMPTY_PHOTO_CATALOG, p
     else if (floorPicker !== null) setFloorPicker(null);
     else if (mapPick !== null) setMapPick(null);
     else if (nav !== null) stopNav();
-    else if (request !== null) { setRequest(null); }
+    else if (request !== null) { setRequest(null); setFestivalRoute(false); setGateFocus(null); }
     else if (view === 'plan') closePlan();
     else clearSelection();
   }, [roadview, navSummary, pressPin, preview, search, devOpen, floorPicker, mapPick, nav, request, view, selectQuery]);
@@ -230,7 +259,7 @@ export function MapScreen({ active = true, photoCatalog = EMPTY_PHOTO_CATALOG, p
   /** A tap outside the open building's outline (unknown outline: not outside). */
   const outsideIndoor = (point: RoutePoint) => indoorOutline !== null && !insideOutline(point, indoorOutline);
   useEffect(() => () => { gpsGeneration.current++; }, []);
-  useEffect(() => { setMode(defaultMode); setRequest(null); }, [defaultMode]);
+  useEffect(() => { setMode(defaultMode); setRequest(null); setFestivalRoute(false); }, [defaultMode]);
   // 다른 탭으로 가면 GPS를 끈다(센서는 active일 때만 켜진다). 안내 카드는 그대로 두어 돌아오면 이어서 본다.
   useEffect(() => { if (!active) { gpsGeneration.current++; setGpsBusy(false); } }, [active]);
   useEffect(() => { if (!route) dispatch({ type: 'clearEstimate' }); }, [route, dispatch]);
@@ -250,10 +279,16 @@ export function MapScreen({ active = true, photoCatalog = EMPTY_PHOTO_CATALOG, p
     // An event's real destination must never resolve against the developer fixture.
     if (demo !== 'none') { switchData('none'); return; }
     clearGps(); setNav(null); setRequest(null); setMapPick(null); setBuildingId(null); setLevel(null); setFlow(null); setSelected(null); setSelectQuery(null); setDevOpen(false);
+    setGateFocus(null);
     setFloorPicker(null); setBuildingList(false); setSearchBuilding(null);
     setView('plan');
     const target = intent.destination;
-    const { destination: resolved, start, missingFlow } = planIntent(data.runtime, target);
+    // 축제 탭에서 시작한 부스·게이트·동선은 축제 전용 지도(hanyang-seoul-festival)의 지점이다.
+    // 다른 탭(논술·학교행사·지도)의 목적지는 그대로 일반 지도(hanyang-seoul)에서 찾는다.
+    const scope = campusScopeOf(target);
+    setFestivalRoute(scope === 'festival');
+    const runtime = scope === 'festival' ? festivalCampus.runtime ?? base.runtime : base.runtime;
+    const { destination: resolved, start, missingFlow } = planIntent(runtime, target);
     if (resolved.kind === 'selected' && !missingFlow) {
       setTo(resolved.place);
       if (start) setFrom(start);
@@ -267,7 +302,7 @@ export function MapScreen({ active = true, photoCatalog = EMPTY_PHOTO_CATALOG, p
       setMessage(resolved.kind === 'search' ? resolved.message : '입장·퇴장 지점 연결이 아직 없습니다. 실제 출발지와 목적지를 직접 선택해 주세요.');
     }
     dispatch({ type: 'consumed', sequence: intent.sequence });
-  }, [intentState, data.runtime, demo, dispatch]);
+  }, [intentState, base.runtime, festivalCampus.runtime, demo, dispatch]);
 
   function clearGps() { gpsGeneration.current++; setGpsBusy(false); setMessage(null); }
   function focusOn(point: RoutePoint) { setFocus({ lat: point.lat, lng: point.lng, key: ++focusKey.current }); }
@@ -278,6 +313,9 @@ export function MapScreen({ active = true, photoCatalog = EMPTY_PHOTO_CATALOG, p
   }
   function choose(place: CampusPlace, target: Field) {
     clearGps(); setRestroom(null); setPressPin(null);
+    // 도착지를 지도 화면에서 새로 고르면 일반 지도(hanyang-seoul)의 지점이다(축제 전용 지도에서 벗어난다).
+    // 출발지만 바꿀 때는 축제 목적지를 그대로 두고 축제 전용 지도에서 간다.
+    if (target === 'to') setFestivalRoute(false);
     const start = target === 'from' ? place : from;
     const end = target === 'to' ? place : to;
     setFrom(start); setTo(end);
@@ -328,7 +366,7 @@ export function MapScreen({ active = true, photoCatalog = EMPTY_PHOTO_CATALOG, p
     setBuildingId(null); setLevel(null);
     setMessage((old) => (old === INDOOR_OUTSIDE_HINT ? null : old));
   }
-  function closePlan() { clearGps(); setNav(null); setFrom(null); setTo(null); setRequest(null); setMapPick(null); setFlow(null); setRestroom(null); setRestroomGender('any'); setRoundTrip(false); setView('home'); }
+  function closePlan() { clearGps(); setNav(null); setFrom(null); setTo(null); setRequest(null); setFestivalRoute(false); setMapPick(null); setFlow(null); setRestroom(null); setRestroomGender('any'); setRoundTrip(false); setView('home'); setGateFocus(null); }
   function swap() {
     clearGps(); setNav(null); setFrom(to); setTo(from); setRequest(null); setMapPick(null); setFlow(null); setRestroom(null);
     findRoute(to, from);
@@ -349,10 +387,12 @@ export function MapScreen({ active = true, photoCatalog = EMPTY_PHOTO_CATALOG, p
    */
   function findRestroom(start: CampusPlace, wheelchair: boolean, gender: RestroomWanted) {
     clearGps(); setNav(null); setSearch(null); setMapPick(null); setFlow(null); setSelected(null); setSelectQuery(null); setSearchBuilding(null); setView('plan');
+    // 화장실 찾기는 항상 일반 지도(hanyang-seoul) 기준이다.
+    setFestivalRoute(false);
     setFrom(start); setRestroom({ start, wheelchair, gender }); setRestroomGender(gender);
-    const found = nearestRestroom(data.runtime, endpointFor(start), wheelchair, mode, gender);
+    const found = nearestRestroom(base.runtime, endpointFor(start), wheelchair, mode, gender);
     if (!found.found) { setTo(null); setRequest(null); setMessage(found.message); return; }
-    const target = data.places.find((p) => p.id === found.nodeId) ?? null;
+    const target = base.places.find((p) => p.id === found.nodeId) ?? null;
     setTo(target ?? { id: found.nodeId, name: '화장실', nodeType: 'restroom', buildingId: null, level: null, lat: start.lat, lng: start.lng });
     setMode(found.request.mode ?? mode);
     setRequest(found.request); setRouteEpoch((n) => n + 1);
@@ -403,10 +443,10 @@ export function MapScreen({ active = true, photoCatalog = EMPTY_PHOTO_CATALOG, p
     if (group) showStepGroup({ ...group, entries: group.entries.filter((e) => e.index === index) });
   }
   function switchData(next: DemoData) {
-    clearGps(); setNav(null); setDemo(next); setFrom(null); setTo(null); setRequest(null); setQuery(''); setSearch(null); setMapPick(null); setBuildingId(null); setLevel(null); setFlow(null);
+    clearGps(); setNav(null); setDemo(next); setFrom(null); setTo(null); setRequest(null); setFestivalRoute(false); setQuery(''); setSearch(null); setMapPick(null); setBuildingId(null); setLevel(null); setFlow(null);
     setRestroom(null); setRestroomGender('any'); setRoundTrip(false); setPreview(null); setRoadview(null);
     setSelected(null); setSelectQuery(null); setView('home'); setDevOpen(false); setMyLocation(null); gps.reset();
-    setFloorPicker(null); setBuildingList(false); setSearchBuilding(null);
+    setFloorPicker(null); setBuildingList(false); setSearchBuilding(null); setGateFocus(null);
   }
   /** One permission + position read shared by the locate button and the "current location" endpoint. */
   async function currentPoint(): Promise<RoutePoint | null> {
@@ -444,9 +484,10 @@ export function MapScreen({ active = true, photoCatalog = EMPTY_PHOTO_CATALOG, p
     focusOn(place);
   }
   function selectExample(startId: string, endId: string, run = false) {
-    const start = data.places.find((p) => p.id === startId);
-    const end = data.places.find((p) => p.id === endId);
+    const start = base.places.find((p) => p.id === startId);
+    const end = base.places.find((p) => p.id === endId);
     if (!start || !end) return;
+    setFestivalRoute(false);
     setFrom(start); setTo(end); setRequest(null); setRestroom(null); setView('plan'); setDevOpen(false); setFloorPicker(null);
     setBuildingId(null); setLevel(null);
     if (run) findRoute(start, end);
@@ -499,11 +540,39 @@ export function MapScreen({ active = true, photoCatalog = EMPTY_PHOTO_CATALOG, p
     const info = centerPickInfo(data.graph, data.places, pickCenter);
     pickFor(mapPick, info.place ?? pointPlace(pickCenter, info.title));
   }
+  /**
+   * 지도에서 축제 게이트(또는 그 대기열 줄)를 누를 때: 그 게이트를 골라 다른 게이트 줄을 저채도·반투명으로 죽이고,
+   * 카메라를 게이트로 옮긴다. 길찾기 결과 화면에서는 줄만 바꿔 비교하게 하고 안내 줄로 대기열 길이를 알린다.
+   */
+  function tapGate(gateId: string) {
+    const gate = festivalFrame?.gates.find((item) => item.id === gateId) ?? null;
+    setGateFocus(gateId);
+    setSelected(null); setSelectQuery(null); setPressPin(null); setFloorPicker(null);
+    if (gate?.position) focusOn({ lng: gate.position[0], lat: gate.position[1] });
+    if (gate) {
+      const queue = gate.queue ? ` · ${gate.queue.colorName ? `${gate.queue.colorName} ` : ''}대기열 약 ${gate.queue.lengthM}m` : '';
+      setMessage(`${gate.zone ? `${gate.zone} ` : ''}${gate.label}${queue}`);
+    }
+  }
+  /**
+   * 게이트 카드에서 출발·도착 고르기. `choose`는 지도를 일반 지도로 돌리므로(지도·목록에서 고른 장소는 일반 지도 지점)
+   * 축제 지도 위의 게이트는 이 함수로 골라 축제 지도와 고른 게이트 강조를 그대로 둔다.
+   */
+  function chooseGate(place: CampusPlace, target: 'from' | 'to') {
+    clearGps(); setRestroom(null); setPressPin(null);
+    const start = target === 'from' ? place : from;
+    const end = target === 'to' ? place : to;
+    setFrom(start); setTo(end); setRequest(null); setSearch(null); setMapPick(null); setFlow(null); setSelected(null); setSelectQuery(null); setSearchBuilding(null); setView('plan');
+    setBuildingId(null); setLevel(null); setFloorPicker(null);
+    setFestivalRoute(true);
+    findRoute(start, end);
+  }
 
   const sheetMax = (share: number) => Math.round(Math.max(220, (window.height - layout.tabMinHeight) * share));
   const notices = [
     demo !== 'none' ? '개발용 가상 경로입니다. 실제 한양대 길이나 건물이 아닙니다.' : null,
     data.status === 'ready' && data.counts.edges === 0 ? '길찾기 데이터를 준비하고 있습니다.' : null,
+    festivalStatus,
     ...data.issues,
   ].filter((item): item is string => Boolean(item));
   const messageBlock = <>
@@ -561,6 +630,7 @@ export function MapScreen({ active = true, photoCatalog = EMPTY_PHOTO_CATALOG, p
 
   const planSheet = <Sheet key={sheetKey} maxHeight={sheetMax(0.7)} defaultHeight={sheetMax(0.42)} footer={restroom ? undefined : <Button title="길찾기" disabled={!from || !to || data.status !== 'ready'} onPress={() => findRoute(from, to)} />}>
     {messageBlock}
+    {festivalStatus && <StatusLine>{festivalStatus}</StatusLine>}
     {restroom && <WheelchairToggle value={restroom.wheelchair} onChange={setWheelchair} />}
     {restroom && <GenderChips value={restroom.gender} onChange={changeRestroomGender} />}
     {!restroom && <ModeChips value={mode} onChange={changeMode} />}
@@ -578,6 +648,7 @@ export function MapScreen({ active = true, photoCatalog = EMPTY_PHOTO_CATALOG, p
     {restroom && <GenderChips value={restroom.gender} onChange={changeRestroomGender} />}
     {!restroom && <ModeChips value={mode} onChange={changeMode} />}
     {messageBlock}
+    {festivalStatus && <StatusLine>{festivalStatus}</StatusLine>}
     {result.message && <Notice>{result.message}</Notice>}
     {route && shownRoute ? <>
       <View style={st.summary}>
@@ -721,6 +792,29 @@ export function MapScreen({ active = true, photoCatalog = EMPTY_PHOTO_CATALOG, p
       </View>
     </View>
   </View> : null;
+  const gatePlace = useMemo(() => {
+    if (!gateCard) return null;
+    const name = `${gateCard.zone ? `${gateCard.zone} ` : ''}${gateCard.label}`;
+    const known = gateCard.nodeId ? data.places.find((place) => place.id === gateCard.nodeId) : undefined;
+    return known ?? (gateCard.position ? pointPlace({ lng: gateCard.position[0], lat: gateCard.position[1] }, name) : null);
+  }, [gateCard, data.places]);
+  // 지도에서 누른 축제 게이트 카드: 그 게이트의 대기열 색·길이를 보여 주고 출발·도착으로 고르게 한다.
+  const gateSheet = gateCard && (screen === 'home' || screen === 'plan') && search === null ? <View style={[st.bottomCard, { paddingHorizontal: layout.padding }]}>
+    <View style={[st.pressCard, { maxWidth: layout.modalMaxWidth }]} accessibilityLabel="축제 게이트">
+      <View style={st.pressHeader}>
+        <View style={[st.gateBar, { backgroundColor: gateCard.color }]} />
+        <View style={st.pressText} accessibilityLiveRegion="polite">
+          <Text accessibilityRole="header" numberOfLines={2} style={st.pressTitle}>{gateCard.zone ? `${gateCard.zone} ` : ''}{gateCard.label}</Text>
+          <Text numberOfLines={2} style={st.caption}>{gateCard.queue ? `${gateCard.queue.colorName ? `${gateCard.queue.colorName} ` : ''}대기열 약 ${gateCard.queue.lengthM}m${gateCard.queue.label ? ` · ${gateCard.queue.label}` : ''}` : '이 게이트의 대기열 자료가 아직 없습니다.'}</Text>
+        </View>
+        <TextButton title="닫기" onPress={() => setGateFocus(null)} />
+      </View>
+      <View style={st.pressActions}>
+        <View style={st.pressAction}><Button secondary title="출발지로" disabled={!gatePlace} onPress={() => gatePlace && chooseGate(gatePlace, 'from')} /></View>
+        <View style={st.pressAction}><Button title="도착지로" disabled={!gatePlace} onPress={() => gatePlace && chooseGate(gatePlace, 'to')} /></View>
+      </View>
+    </View>
+  </View> : null;
   const summarySheet = navSummary && screen === 'route' ? <View style={[st.bottomCard, { paddingHorizontal: layout.padding }]}>
     <View style={[st.pressCard, { maxWidth: layout.modalMaxWidth }]}>
       <NavSummaryCard summary={navSummary} destination={to?.name ?? null} onDone={() => setNavSummary(null)} />
@@ -744,6 +838,8 @@ export function MapScreen({ active = true, photoCatalog = EMPTY_PHOTO_CATALOG, p
           setPreview(null); setPressPin(null); if (buildingId && outsideIndoor(point)) setMessage(INDOOR_OUTSIDE_HINT);
         }}
         highlight={screen === 'route' ? slopeFocus : null}
+        festival={festivalView}
+        onFestivalGate={tapGate}
         onPlace={(place) => { if (mapPick) focusOn(place); else if (screen === 'home') { setSelected(place); setSelectQuery(null); setDevOpen(false); setFloorPicker(null); } }} />
       {screen === 'pick' && centerPin}
       {screen === 'pick' && <View style={[st.top, { paddingHorizontal: layout.padding }]} pointerEvents="box-none">
@@ -791,7 +887,7 @@ export function MapScreen({ active = true, photoCatalog = EMPTY_PHOTO_CATALOG, p
         </View>
       </View>}
     </View>
-    {search !== null ? searchSheet : summarySheet ?? pressSheet ?? floorSheet ?? (screen === 'home' ? homeSheet : screen === 'plan' ? planSheet : screen === 'route' ? routeSheet : screen === 'nav' ? navPanel : pickSheet)}
+    {search !== null ? searchSheet : summarySheet ?? pressSheet ?? gateSheet ?? floorSheet ?? (screen === 'home' ? homeSheet : screen === 'plan' ? planSheet : screen === 'route' ? routeSheet : screen === 'nav' ? navPanel : pickSheet)}
     <RoadviewScreen visible={roadview !== null} frames={roadview?.frames ?? []} initialIndex={roadview?.index ?? 0} route={roadview?.route ? shownRoute?.polyline ?? null : null} onClose={() => setRoadview(null)} />
   </View>;
 }
@@ -818,6 +914,7 @@ const st = StyleSheet.create({
   pressHeader: { flexDirection: 'row', alignItems: 'flex-start', gap: t.space.sm },
   pressText: { flex: 1, minWidth: 0, gap: t.space.xs },
   pressTitle: { fontSize: 19, lineHeight: 25, fontWeight: '800', color: t.color.text, letterSpacing: -0.3 },
+  gateBar: { width: 6, alignSelf: 'stretch', borderRadius: 3, minHeight: 40 },
   pressFar: { fontSize: 13, lineHeight: 19, color: t.color.warning },
   pressActions: { flexDirection: 'row', gap: t.space.sm },
   pressAction: { flex: 1, minWidth: 0 },

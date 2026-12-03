@@ -2,6 +2,8 @@ import type { Destination } from '../../state/model.ts';
 import type { FestivalFlowGuide, FestivalGate, FestivalStall } from '../content/types.ts';
 import { stallDestination } from '../content/destinations.ts';
 export type StallFlow = 'enter' | 'queue' | 'exit';
+/** 축제 게이트·동선 목적지. 부스처럼 축제 전용 지도(hanyang-seoul-festival) 위의 지점이므로 campus를 축제로 둔다. */
+const FESTIVAL = { campus: 'festival' } as const;
 export function flowDestination(stall: FestivalStall, flow: StallFlow, demo = true): Destination {
   const base = stallDestination(stall, demo);
   if (flow === 'enter') return { ...base, key: `${base.key}:enter`, name: `${stall.name} 입장`, fromNodeId: stall.entranceNodeId, flow };
@@ -15,15 +17,16 @@ export function hasFlowNodes(stall: FestivalStall, flow: StallFlow): boolean {
 /**
  * Route intent for a festival-wide flow (stage queue, gate entry, exit, evacuation). Uses real node ids only when the
  * guide has them; otherwise it opens the map's place search with the named place instead of inventing a pin.
+ * A queue walks from its 대기열 시작 지점(`fromNodeId`, when the guide has one) to the gate it leads to (`nodeId`).
  * Evacuation is shown as an exit route (the map has no separate evacuation mode).
  */
 export function guideFlowDestination(flow: FestivalFlowGuide, demo = true): Destination {
   const searchTerm = flow.placeLabel ?? flow.title;
   const kind = flow.kind === 'evacuation' ? 'exit' : flow.kind;
-  return { key: `festival-flow:${flow.id}`, name: flow.title, searchTerm, nodeId: flow.nodeId ?? null, kind: 'stage', demo,
-    fromNodeId: kind === 'queue' ? null : flow.fromNodeId ?? null, flow: kind };
+  return { key: `festival-flow:${flow.id}`, name: flow.title, searchTerm, nodeId: flow.nodeId ?? null, kind: 'stage', demo, ...FESTIVAL,
+    fromNodeId: flow.fromNodeId ?? null, flow: kind };
 }
 /** Route intent for a stage gate, searched by the building it stands next to. */
 export function gateDestination(gate: FestivalGate, demo = true): Destination {
-  return { key: `festival-gate:${gate.id}`, name: `${gate.zone ? `${gate.zone} ` : ''}${gate.label}`, searchTerm: gate.nearBy ?? gate.label, nodeId: gate.nodeId ?? null, kind: 'stage', demo };
+  return { key: `festival-gate:${gate.id}`, name: `${gate.zone ? `${gate.zone} ` : ''}${gate.label}`, searchTerm: gate.nearBy ?? gate.label, nodeId: gate.nodeId ?? null, kind: 'stage', demo, ...FESTIVAL };
 }

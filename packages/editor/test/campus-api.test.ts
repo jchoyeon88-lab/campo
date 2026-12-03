@@ -29,7 +29,7 @@ const put = (id: string, files: unknown) =>
 
 describe('campus API (dev server)', () => {
   it('only accepts paths of the SPEC §4.3 layout', () => {
-    for (const ok of ['campus.json', 'outdoor.geojson', 'connections.geojson', 'buildings/ENG1/building.geojson', 'buildings/ENG1/L4.geojson', 'buildings/ENG1/L-1.geojson']) {
+    for (const ok of ['campus.json', 'outdoor.geojson', 'connections.geojson', 'buildings/ENG1/building.geojson', 'buildings/ENG1/L4.geojson', 'buildings/ENG1/L-1.geojson', 'festival-overlay.json']) {
       expect(isCampusPath(ok), ok).toBe(true);
     }
     for (const bad of ['../x.geojson', 'buildings/../../x.geojson', '/etc/passwd', 'buildings/A/L0.geojson', 'notes.txt', 'buildings/A/B/L1.geojson']) {
@@ -63,6 +63,22 @@ describe('campus API (dev server)', () => {
 
     const read = await (await fetch(`${base}/api/campuses/c1`)).json();
     expect(read).toEqual({ files: [{ path: 'campus.json', text: '{}\n' }, { path: 'outdoor.geojson', text: 'A2' }] });
+  });
+
+  it('keeps festival-overlay.json as a campus file and never prunes it (축제 오버레이)', async () => {
+    const text = JSON.stringify({ format: 'campo-festival-overlay/1', campus_id: 'c1', gates: [], queues: [], booths: [] });
+    let res = await put('c1', { 'campus.json': '{}\n', 'festival-overlay.json': text });
+    expect(res.status).toBe(200);
+    expect(await readFile(join(root, 'c1', 'festival-overlay.json'), 'utf8')).toBe(text);
+    const read = (await (await fetch(`${base}/api/campuses/c1`)).json()) as { files: { path: string; text: string }[] };
+    expect(read.files).toEqual([
+      { path: 'campus.json', text: '{}\n' },
+      { path: 'festival-overlay.json', text },
+    ]);
+    // A save without it (a client that does not know the overlay) leaves the file alone: only *.geojson are pruned.
+    res = await put('c1', { 'campus.json': '{}\n' });
+    expect(res.status).toBe(200);
+    expect(await readFile(join(root, 'c1', 'festival-overlay.json'), 'utf8')).toBe(text);
   });
 
   it('refuses bad paths and bad campus ids without writing anything', async () => {

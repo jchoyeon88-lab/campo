@@ -9,9 +9,17 @@ import type { CampusData } from '../contracts.ts';
 
 /** 팀이 매핑하는 캠퍼스(편집기·관리자 웹의 기본값과 같음). */
 export const CAMPUS_ID = 'hanyang-seoul';
+/**
+ * 축제 탭 전용 지도. 축제 기간(2~3일)에만 쓰는 게이트·부스·동선 노드를 기본 지도에서 복사한 이 지도 위에 따로 찍는다.
+ * 일반 지도·길찾기 탭은 CAMPUS_ID(hanyang-seoul)를 그대로 쓰고, 축제 부스 지도와 축제에서 시작한 길찾기만 이 지도를 쓴다.
+ */
+export const FESTIVAL_CAMPUS_ID = 'hanyang-seoul-festival';
 
-/** 서버가 두는 경로: 편집기 개발 서버(CAMPUS_PATH)·0006의 check와 같은 규칙. */
-const MAP_PATH = /^(campus\.json|outdoor\.geojson|connections\.geojson|buildings\/[A-Za-z0-9]+\/(building|L-?[1-9][0-9]*)\.geojson)$/;
+/**
+ * 서버가 두는 경로: 편집기 개발 서버(CAMPUS_PATH)·0008의 check와 같은 규칙.
+ * `festival-overlay.json`은 지도 데이터가 아니라 축제 표시 전용 자료지만 같은 캠퍼스 폴더에 있으므로 함께 받는다(앱이 분리해 읽는다).
+ */
+const MAP_PATH = /^(campus\.json|outdoor\.geojson|connections\.geojson|festival-overlay\.json|buildings\/[A-Za-z0-9]+\/(building|L-?[1-9][0-9]*)\.geojson)$/;
 
 export const NOTICE = {
   noConnection: '서버에 연결할 수 없어 앱에 들어 있는 지도를 보여 줍니다.',
@@ -70,4 +78,14 @@ export function campusDataWithFallback(remote: RemoteCampus | null, bundled: Bun
   }
   const data = resolveCampusData(bundled);
   return remote?.message ? { ...data, issues: [remote.message, ...data.issues] } : data;
+}
+
+/**
+ * 축제 전용 지도용 폴백: 서버에 축제 지도가 아직 없는 것은 정상(앱 번들을 씀)이라 "서버 지도를 받지 못했다" 안내를 달지 않는다.
+ * 서버에 축제 지도가 있는데 읽지 못한 경우의 안내(unreadable)는 그대로 둔다.
+ */
+export function festivalCampusDataWithFallback(remote: RemoteCampus | null, bundled: BundledCampus): CampusData {
+  const data = campusDataWithFallback(remote, bundled);
+  const issues = data.issues.filter((line) => line !== NOTICE.failed && line !== NOTICE.noConnection);
+  return issues.length === data.issues.length ? data : { ...data, issues };
 }
