@@ -77,6 +77,8 @@ export interface MapProps {
    * `selectedGateId`가 있으면 그 게이트의 줄만 선명하고 다른 게이트의 줄은 저채도·반투명으로 그린다.
    */
   festival?: FestivalMapOverlay | null;
+  /** 선택 장소 핀을 그리지 않는다(축제 게이트를 눌렀거나 고른 장소가 게이트·대기열 지점일 때: 게이트 원과 겹친다). */
+  hideSelectedPin?: boolean;
   /** 지도에서 축제 게이트(또는 그 대기열)를 눌렀을 때 그 게이트 id. */
   onFestivalGate?: (gateId: string) => void;
   /** 축제 부스 블록을 눌렀을 때(오버레이 booth id). */

@@ -68,7 +68,7 @@ interface ViewSink { moving: (view: MapView) => void; settled: (view: MapView) =
 const CampusMapView = memo(function CampusMapView({ center, label, route, from, to, places, graph, buildingId, level, position, flow, onPoint, onPlace, focus = null, selected = null, fitPadding,
   photoSpots, onPhotoSpot, stepGroups, onStepGroup, preview = null, onOpenPreview,
   highlightBuildings = false, mappedBuildingIds = NO_IDS, onBuildingPress, hasBuildingPress, pickedBuildingId = null, markedBuildingId = null, highlight = null, stepFocus = null, onCenter,
-  threeD = false, onLongPress, pressPin = null, festival = null, onFestivalGate, onFestivalBooth }: ViewProps) {
+  threeD = false, onLongPress, pressPin = null, festival = null, onFestivalGate, onFestivalBooth, hideSelectedPin = false }: ViewProps) {
   const camera = useRef<CameraRef>(null);
   const [loaded, setLoaded] = useState(false);
   // Current viewport (center, zoom, bearing, size). Kept in a ref: a region event must not re-render the map. The marker
@@ -329,7 +329,7 @@ const CampusMapView = memo(function CampusMapView({ center, label, route, from, 
       <GeoJSONSource id="app-building-names" data={nameData}>
         {nameLayers.map((bucket) => <Layer key={bucket} id={`app-building-name-${bucket}`} type="symbol" minzoom={bucket} filter={['==', ['get', 'bucket'], bucket]} layout={NAME_LAYOUT} paint={NAME_PAINT} beforeId={NAMES_BELOW} />)}
       </GeoJSONSource>
-      <GeoJSONSource id="app-places" data={dots} onPress={onPlaceDot}>
+      <GeoJSONSource id="app-places" data={dots} onPress={onPlaceDot} hitbox={PLACE_DOT_HITBOX}>
         {/* Indoors the facility icons carry the meaning; the dots stay small as tap targets for places the icons leave out. */}
         <Layer id="app-place-dots" type="circle" paint={indoorView ? P.placeDotIndoor : P.placeDotOutdoor} />
       </GeoJSONSource>
@@ -337,7 +337,7 @@ const CampusMapView = memo(function CampusMapView({ center, label, route, from, 
       {stepGroups.length === 0 && photoSpots.map((spot, i) => <PhotoPinMarker key={`spot:${spot.nodeId}`} id={`photo-pin:spot:${spot.nodeId}`} lngLat={spot.lngLat} index={i} count={spot.count} label={`사진 지점, 사진 ${spot.count}장. 눌러서 로드뷰 보기`} onOpen={openSpot} onTouch={markPinTouch} />)}
       {stepGroups.map((group, i) => <PhotoPinMarker key={`group:${group.key}`} id={`photo-pin:group:${group.key}`} lngLat={group.lngLat} index={i} count={group.entries.length}
         label={group.entries.length > 1 ? `경로 사진, ${group.entries.map((e) => e.label).join(' / ')}. 눌러서 고르기` : `경로 사진, ${group.entries[0]?.label ?? ''}. 눌러서 로드뷰 보기`} onOpen={openGroup} onTouch={markPinTouch} />)}
-      {selected && visible(selected) && selected.id !== from?.id && selected.id !== to?.id && <SafeMarker id="selected-place" lngLat={validLngLat(selected.lng, selected.lat)} anchor="bottom"><View style={styles.selectedPin}><View style={styles.selectedDot} /></View></SafeMarker>}
+      {selected && !hideSelectedPin && visible(selected) && selected.id !== from?.id && selected.id !== to?.id && <SafeMarker id="selected-place" lngLat={validLngLat(selected.lng, selected.lat)} anchor="bottom"><View style={styles.selectedPin}><View style={styles.selectedDot} /></View></SafeMarker>}
       {/* 게이트 이름표: 색 점 + 이름. 고르지 않은 게이트는 저채도·옅게. */}
       {festivalFrame.gates.map((gate) => gate.position && validLngLatTuple(gate.position) ? <SafeMarker key={`festival-gate:${gate.id}`} id={`festival-gate:${gate.id}`} lngLat={validLngLatTuple(gate.position)} anchor="bottom" offset={[0, -14]}>
         <View pointerEvents="none" style={[styles.gateLabel, gate.dim && styles.gateLabelDim]}>
@@ -429,6 +429,10 @@ const F: Record<'walk' | 'ramp' | 'stairs' | 'offRoute' | 'onRoute' | 'picked' |
   offRoute: ['==', ['get', 'route'], false], onRoute: ['==', ['get', 'route'], true],
   picked: ['==', ['get', 'picked'], true], tierNear: ['==', ['get', 'tier'], 0], tierFar: ['==', ['get', 'tier'], 1],
 };
+/** Outdoor place dot radius (px). The dot is small; the tap area is PLACE_DOT_HITBOX around it. */
+const PLACE_DOT_OUTDOOR_RADIUS = 3.75;
+/** Tap area around a place dot: the library default 44 x 44 px square, kept explicit so shrinking the drawn dot never shrinks it. */
+const PLACE_DOT_HITBOX = { top: 22, right: 22, bottom: 22, left: 22 };
 const P = {
   plazaFill: { 'fill-color': '#E2E6EB', 'fill-opacity': 1 }, plazaLine: { 'line-color': '#CFD6DF', 'line-width': 0.8 },
   walk: { 'line-color': '#DCE1E7', 'line-width': WAY_WIDTH }, ramp: { 'line-color': '#C7DDD1', 'line-width': WAY_WIDTH }, stairs: { 'line-color': '#E1D0BA', 'line-width': WAY_WIDTH },
@@ -445,7 +449,8 @@ const P = {
   stepOutline: { 'line-color': '#FFFFFF', 'line-width': 12 }, stepLine: { 'line-color': '#0B3FC4', 'line-width': 8 },
   floorNetwork: { 'line-color': '#708397', 'line-width': 3 },
   placeDotIndoor: { 'circle-radius': 3.5, 'circle-color': '#8A97A8', 'circle-stroke-color': 'white', 'circle-stroke-width': 1.5 },
-  placeDotOutdoor: { 'circle-radius': 6, 'circle-color': '#18744D', 'circle-stroke-color': 'white', 'circle-stroke-width': 2 },
+  // Small enough not to sit like a blob on the festival gate circles and queue ends; PLACE_DOT_HITBOX keeps the tap target.
+  placeDotOutdoor: { 'circle-radius': PLACE_DOT_OUTDOOR_RADIUS, 'circle-color': '#18744D', 'circle-stroke-color': 'white', 'circle-stroke-width': 1.5 },
   // 3D 보기 as glass (stack3d.ts). fill-extrusion-opacity is one value per layer and the colour's alpha is ignored, so each
   // density is its own layer: the floor just above the chosen one, the floors above that (fainter), and outdoors every floor.
   // The rims carry the plates' edges (the editor's wireframe); lift and stair lines are hairline-thin columns (LINK_W_M) drawn near-opaque so they read through the glass.
@@ -617,10 +622,11 @@ const styles = StyleSheet.create({
   selectedPin: { width: 30, height: 30, borderRadius: 15, backgroundColor: '#142A44', borderWidth: 3, borderColor: 'white', alignItems: 'center', justifyContent: 'center', elevation: 4 },
   selectedDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: 'white' },
   gateLabel: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 6, paddingVertical: 2, borderRadius: 8, backgroundColor: '#FFFFFFE6', borderWidth: 1, borderColor: '#D5DCE5', elevation: 3 },
-  gateLabelDim: { backgroundColor: '#FFFFFF99', borderColor: '#E2E8F0' },
+  // 고르지 않은 게이트 이름표: 회색 잔상(옅은 회색 바탕·테두리, 회색 글자). 그림자도 빼서 고른 이름표만 떠 보인다.
+  gateLabelDim: { backgroundColor: '#F1F3F5B3', borderColor: '#E4E7EB', elevation: 0 },
   gateChip: { width: 8, height: 8, borderRadius: 4 },
   gateText: { fontSize: 11, lineHeight: 15, fontWeight: '800', color: '#142A44' },
-  gateTextDim: { color: '#8A97A8', fontWeight: '600' },
+  gateTextDim: { color: '#A3A9B1', fontWeight: '600' },
   pinTouch: { width: PIN_TOUCH, height: PIN_TOUCH, alignItems: 'center', justifyContent: 'center' },
   photoPin: { width: PHOTO_PIN, height: PHOTO_PIN, borderRadius: PHOTO_PIN / 2, backgroundColor: t.color.surface, borderWidth: 1, borderColor: t.color.border, alignItems: 'center', justifyContent: 'center', elevation: 4, shadowColor: '#0B1F3A', shadowOpacity: 0.22, shadowRadius: 3, shadowOffset: { width: 0, height: 1 } },
   pinTouchPressed: { opacity: 0.6 },

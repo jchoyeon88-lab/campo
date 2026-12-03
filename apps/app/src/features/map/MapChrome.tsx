@@ -2,6 +2,7 @@
  * the start/end card, the building floor picker and the half-screen place search sheet. No routing or GPS logic lives here. */
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ActivityIndicator, Animated, FlatList, KeyboardAvoidingView, PanResponder, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Image } from 'expo-image';
 import type { CampusBuilding, CampusPlace, TravelMode } from '../../contracts.ts';
 import { floating, theme as t } from '../../ui/theme.ts';
 import { STACK_CORNER, STACK_ICON_SIZE, STACK_PLATE_H, STACK_PLATE_W, diamond, stackPlates } from './stackIcon.ts';
@@ -238,6 +239,12 @@ export function RestroomChip({ onPress }: { onPress: () => void }) {
     <Text style={c.quickChipText}>가장 가까운 화장실</Text>
   </Pressable>;
 }
+/** 하단 탭바 `축제` 탭과 같은 폭죽 아이콘(알파만 쓰고 tintColor로 칠한다). */
+const FESTIVAL_GLYPH = require('../../../assets/tabs/festival_inactive.png');
+/** 꺼짐: 연한 살구 배지(#FFEDD5) 위 주황 700 — 대비 약 4.5:1. */
+const FESTIVAL_GLYPH_OFF = '#C2410C';
+/** 켜짐: 살구 배지(#FED7AA) 위 주황 900 — 대비 약 6.9:1, 주황 칩(#EA580C) 안에서도 또렷하다. */
+const FESTIVAL_GLYPH_ON = '#7C2D12';
 /**
  * 메인 지도의 `축제` 토글 칩. 켜면 축제 전용 지도와 게이트·대기열·부스가 보인다. 앱을 켤 때는 꺼져 있다.
  * 축제 탭에서 무대·부스·게이트·대기열 길찾기를 누르면 자동으로 켜진다.
@@ -245,7 +252,9 @@ export function RestroomChip({ onPress }: { onPress: () => void }) {
 export function FestivalChip({ on, onPress }: { on: boolean; onPress: () => void }) {
   return <Pressable accessibilityRole="switch" accessibilityLabel="축제 지도" accessibilityHint={on ? '누르면 축제 지도를 끕니다' : '누르면 게이트·대기열·부스를 지도에 보여 줍니다'} accessibilityState={{ checked: on }} onPress={onPress}
     style={({ pressed }) => [c.quickChip, on && c.festivalChipOn, pressed && { opacity: 0.85 }]}>
-    <View style={[c.festivalBadge, on && c.festivalBadgeOn]}><Text style={[c.festivalBadgeText, on && { color: '#7C2D12' }]}>축</Text></View>
+    <View style={[c.festivalBadge, on && c.festivalBadgeOn]}>
+      <Image accessible={false} source={FESTIVAL_GLYPH} tintColor={on ? FESTIVAL_GLYPH_ON : FESTIVAL_GLYPH_OFF} style={c.festivalGlyph} contentFit="contain" />
+    </View>
     <Text style={[c.quickChipText, on && { color: 'white' }]}>축제{on ? ' 켜짐' : ''}</Text>
   </Pressable>;
 }
@@ -518,7 +527,9 @@ const c = StyleSheet.create({
   festivalChipOn: { backgroundColor: '#EA580C' },
   festivalBadge: { width: 28, height: 28, borderRadius: 14, backgroundColor: '#FFEDD5', alignItems: 'center', justifyContent: 'center' },
   festivalBadgeOn: { backgroundColor: '#FED7AA' },
-  festivalBadgeText: { color: '#C2410C', fontSize: 13, fontWeight: '900' },
+  // 탭바 `축제` 아이콘(폭죽)을 한 가지 색으로 칠해 쓴다. 글리프의 무게 중심이 왼쪽 아래로 쏠려 있어(96px 원본에서
+  // 중심 대비 x −4.7, y +5.4) 오른쪽 위로 살짝 옮겨 원 안에서 광학적으로 가운데에 오게 한다.
+  festivalGlyph: { width: 20, height: 20, transform: [{ translateX: 0.8 }, { translateY: -0.8 }] },
   toggleRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, minHeight: 44 },
   toggleText: { fontSize: 15, fontWeight: '800', color: t.color.text },
   track: { width: 48, height: 28, borderRadius: 14, backgroundColor: '#C9D1DC', padding: 3, justifyContent: 'center' },

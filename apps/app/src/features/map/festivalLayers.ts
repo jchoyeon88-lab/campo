@@ -22,8 +22,14 @@ export function zoomValue(lat: number, at: (pixelsPerMeter: number) => unknown):
 export const FESTIVAL_COLOR = ['case', ['==', ['get', 'dim'], 1], ['get', 'color_dim'], ['get', 'color']] as const;
 /** `dim`이 1이면 반투명. */
 export const dimOpacity = (full: number, dimmed: number) => ['case', ['==', ['get', 'dim'], 1], dimmed, full] as const;
-/** `dim`이 1이면 조금 가늘게. */
-export const DIM_WIDTH_FACTOR = ['case', ['==', ['get', 'dim'], 1], 0.7, 1] as const;
+/** `dim`이 1이면 가늘게(회색 잔상처럼 뒤로 물러난다). */
+export const DIM_WIDTH_FACTOR = ['case', ['==', ['get', 'dim'], 1], 0.6, 1] as const;
+
+/**
+ * 고르지 않은 게이트(dim: 1)의 불투명도. 색은 거의 회색(dimColor, DIM_SATURATION)이고, 여기 값으로 한 번 더 옅게 해
+ * 고른 게이트와 그 대기열만 원래 색으로 선명하게 남긴다.
+ */
+export const DIM_OPACITY = { boothFill: 0.1, boothLine: 0.22, queueLine: 0.26, queueGap: 0.22, queueDot: 0.26, gate: 0.32, gateStroke: 0.5 } as const;
 
 export const FESTIVAL_FILTERS = {
   booth: ['==', ['get', 'layer'], 'festival-booth'],
@@ -44,28 +50,30 @@ export function festivalLayerPaints(lat: number) {
   return {
     boothFill: {
       'fill-color': FESTIVAL_COLOR,
-      'fill-opacity': ['case', ['==', ['get', 'dim'], 1], 0.14, ['case', ['==', ['get', 'review'], true], 0.26, 0.42]],
+      'fill-opacity': ['case', ['==', ['get', 'dim'], 1], DIM_OPACITY.boothFill, ['case', ['==', ['get', 'review'], true], 0.26, 0.42]],
     },
-    boothLine: { 'line-color': FESTIVAL_COLOR, 'line-width': 1.4, 'line-opacity': dimOpacity(0.95, 0.3) },
+    boothLine: { 'line-color': FESTIVAL_COLOR, 'line-width': 1.4, 'line-opacity': dimOpacity(0.95, DIM_OPACITY.boothLine) },
     queueLine: {
       'line-color': FESTIVAL_COLOR,
       'line-width': zoomValue(lat, (px) => ['*', ['get', 'width_m'], px, DIM_WIDTH_FACTOR]),
-      'line-opacity': dimOpacity(0.9, 0.32),
+      'line-opacity': dimOpacity(0.9, DIM_OPACITY.queueLine),
     },
-    queueGap: { 'line-color': FESTIVAL_COLOR, 'line-width': 2.4, 'line-dasharray': QUEUE_GAP_DASH, 'line-opacity': dimOpacity(0.9, 0.3) },
+    queueGap: { 'line-color': FESTIVAL_COLOR, 'line-width': 2.4, 'line-dasharray': QUEUE_GAP_DASH, 'line-opacity': dimOpacity(0.9, DIM_OPACITY.queueGap) },
     queueDot: {
       'circle-color': FESTIVAL_COLOR,
       'circle-radius': zoomValue(lat, (px) => ['max', 3, ['*', ['get', 'dot_radius_m'], px]]),
       'circle-stroke-color': '#FFFFFF',
       'circle-stroke-width': 1,
-      'circle-opacity': dimOpacity(1, 0.34),
+      'circle-opacity': dimOpacity(1, DIM_OPACITY.queueDot),
     },
     gate: {
       'circle-color': FESTIVAL_COLOR,
       'circle-radius': 11,
-      'circle-opacity': dimOpacity(1, 0.45),
+      'circle-opacity': dimOpacity(1, DIM_OPACITY.gate),
       'circle-stroke-color': '#FFFFFF',
       'circle-stroke-width': 2.5,
+      // 흰 테두리도 함께 옅게: 고르지 않은 게이트가 흰 고리로 도드라지지 않게.
+      'circle-stroke-opacity': dimOpacity(1, DIM_OPACITY.gateStroke),
     },
   };
 }

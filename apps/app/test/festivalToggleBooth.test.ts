@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { FestivalOverlay } from '@campo/core';
 import {
-  festivalNodeFor, festivalOverlayFrame, gateIdForName, gateIdForNodes, nearestOutdoorNodeId,
+  festivalNodeFor, festivalOverlayFrame, gateIdForName, gateIdForNodes, gateIdForRoute, nearestOutdoorNodeId,
 } from '../src/features/festival/overlay.ts';
 import {
   boothBlocks, boothDayChips, boothEntriesFromRows, boothHeader, boothInfoForDay, boothSheetModel, defaultBoothDay, festivalForBooth, localDateKey,
@@ -107,7 +107,9 @@ describe('게이트 길찾기 중 강조(고른 게이트만 진하게)', () => 
     expect(gateIdForName(OVERLAY, ['한양존 GATE B'])).toBe('gate-b');
     expect(gateIdForName(OVERLAY, ['GATE B'])).toBe('gate-b');
     expect(gateIdForName(OVERLAY, ['메인 무대'])).toBeNull();
-    expect(MAP_SCREEN).toContain('gateIdForName(overlayDrawn, [to?.name, from?.name])');
+    // 지도 화면은 gateIdForRoute로 판정한다(이름 → 게이트·대기열, 그다음 지점 id; 부스·무대 이름이면 보지 않는다).
+    expect(gateIdForRoute(OVERLAY, [{ id: 'pt:127.001,37', name: '한양존 GATE B' }])).toBe('gate-b');
+    expect(MAP_SCREEN).toContain('gateIdForRoute(overlayDrawn, [to, from])');
   });
 });
 
