@@ -104,8 +104,9 @@ describe('축제 오버레이 파일(data/campuses/hanyang-seoul-festival/festiv
     }
   });
 
-  it('부스 블록 자리를 담을 구조가 있고, 지금은 그린 자료가 없어 비어 있다', () => {
-    expect(parsed.overlay?.booths).toEqual([]);
+  it('부스 블록은 실기기 확인용 예시 1개(말랑하냥, 애지문·사자상 앞)만 있다', () => {
+    expect(parsed.overlay?.booths.map((b) => [b.id, b.name, b.gate_id])).toEqual([['booth-mallang-slime', '말랑하냥 : 수제 슬라임 공방', 'gate-c']]);
+    expect(parsed.overlay?.places?.map((p) => p.label)).toEqual(['메인 무대(노천극장)']);
   });
 });
 
@@ -121,7 +122,9 @@ describe('오버레이 → 지도 Feature', () => {
     expect(lines).toHaveLength(3);
     expect(lines.every((f) => f.geometry.type === 'LineString')).toBe(true);
     expect(lines.every((f) => (f.properties.width_m ?? 0) > 0)).toBe(true);
-    expect(features.features.filter((f) => f.properties.layer === 'festival-booth')).toHaveLength(0);
+    // 예시 부스 1개(말랑하냥)는 닫힌 폴리곤 면으로 나온다.
+    const booths = features.features.filter((f) => f.properties.layer === 'festival-booth');
+    expect(booths.map((f) => [f.properties.booth_id, f.geometry.type])).toEqual([['booth-mallang-slime', 'Polygon']]);
     // 지금 자료에는 끊긴 구간이 없어 점선·점은 없다.
     expect(features.features.filter((f) => f.properties.layer === 'festival-queue-gap')).toHaveLength(0);
   });

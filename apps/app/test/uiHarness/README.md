@@ -31,4 +31,6 @@ CAMPO_CHROMIUM=/usr/bin/chromium node apps/app/test/uiHarness/check.mjs
 
 - `map.tsx`: 지도 대신 카메라 요청(횟수·위치·배율), 선택, 건물 강조·검색 건물, 실내 층, 경로 거리, 사진 지점·경로 사진 묶음, 로드뷰 말풍선을 글자·버튼으로 보입니다.
 - 로드뷰는 실제 `RoadviewScreen`을 실행하고 네이티브 미니 지도(`miniMap.tsx`)와 `expo-image`(`image.tsx`)만 바꿉니다.
+- `maplibre.tsx`: 네이티브 스타일의 레이어 쌓기(`beforeId` 없으면 맨 위, 있으면 그 레이어가 생길 때까지 기다렸다 바로 아래, 언마운트하면 뺌)를 흉내 냅니다. `layerOrder.html`이 실제 `CampusMap`을 경로·실내 층 드나들기·축제·건물 강조·안내로 바꿔 가며 그리는 순서(`CampusMap layer order` 시나리오)를 검사합니다.
+- `boothSheet.html`: 실제 `BoothSheet`에 예시 부스(말랑하냥)를 SQL 예시 실행 결과 줄(`test/fixtures/mallangBoothRows.json`)과 실제 축제 오버레이 파일로 띄웁니다. 사진은 `supabase/examples/booth-photos`를 가로채 돌려줍니다(`festival booth sheet` 시나리오).
 - `indoorFixture.ts`: 주소에 `?fixture=edge`가 있을 때만 실내 시험 데이터에 남녀공용·가족·성별 미지정·알 수 없는 값 화장실, 층 미확인 장소, 층 없는 건물을 더합니다. `src/`·`data/`의 데이터는 바꾸지 않습니다.

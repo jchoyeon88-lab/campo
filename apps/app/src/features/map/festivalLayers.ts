@@ -70,5 +70,17 @@ export function festivalLayerPaints(lat: number) {
   };
 }
 
+/**
+ * 축제 오버레이를 눌렀을 때 무엇을 고르나. 부스 블록 → 그 부스(부스 Feature에도 가까운 게이트의 `gate_id`가 붙어 있으므로
+ * 부스를 먼저 본다), 게이트·대기열 → 그 게이트, 그 밖 → null.
+ */
+export function festivalPressTarget(properties: Record<string, unknown> | null | undefined): { kind: 'booth' | 'gate'; id: string } | null {
+  const boothId = properties?.['booth_id'];
+  if (typeof boothId === 'string' && boothId !== '') return { kind: 'booth', id: boothId };
+  const gateId = properties?.['gate_id'];
+  if (typeof gateId === 'string' && gateId !== '') return { kind: 'gate', id: gateId };
+  return null;
+}
+
 /** 오버레이 소스에 넣을 빈 모음(그릴 것이 없을 때). */
 export const NO_FESTIVAL_FEATURES: FeatureCollection<Geometry> = { type: 'FeatureCollection', features: [] };

@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
   blocksOf, boothPhotoPath, boothStatus, boothsFromOverlayText, cleanBlocks, dayLabels, draftFromRows, draftWarnings, moveBlock, planSave, removeAt,
@@ -78,5 +79,28 @@ describe('labels and paths', () => {
     expect(boothStatus([], 'x')).toBe('정보 없음');
     expect(boothStatus([row({}), row({ day_id: 'd1' })], 'booth-1')).toBe('기본값 · 날짜별 1일');
     expect(boothStatus([row({ day_id: 'd1', is_published: false })], 'booth-1')).toBe('기본값 없음 · 날짜별 1일 · 비공개');
+  });
+});
+
+describe('예시 부스 말랑하냥(festival-overlay.json + supabase/examples/festival_booth_mallang.sql)', () => {
+  const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8');
+  const overlayText = read('../../data/campuses/hanyang-seoul-festival/festival-overlay.json');
+  const fixture = JSON.parse(read('../../apps/app/test/fixtures/mallangBoothRows.json')) as { festival_days: { id: string }[]; festival_booth_entries: BoothEntryRow[] };
+
+  it('관리자 부스 목록에 오버레이의 예시 부스가 보인다', () => {
+    expect(boothsFromOverlayText(overlayText)).toContainEqual({ id: 'booth-mallang-slime', label: '1번 말랑하냥 : 수제 슬라임 공방', zone: '애지문·사자상 앞' });
+  });
+
+  it('SQL로 넣은 줄을 편집 상태로 읽는다(기본값 + 2일차 다르게)', () => {
+    const rows = fixture.festival_booth_entries.map((r) => ({ ...r, body: blocksOf(r.body) }));
+    const dayIds = fixture.festival_days.map((d) => d.id);
+    const draft = draftFromRows(rows, 'booth-mallang-slime', dayIds);
+    expect(draft.published).toBe(true);
+    expect(draft.base.title).toBe('말랑하냥 : 수제 슬라임 공방');
+    expect(draft.base.body.filter((b) => b.type === 'image')).toHaveLength(2);
+    expect(draft.days[dayIds[0]!]!.mode).toBe('same');
+    expect(draft.days[dayIds[1]!]).toMatchObject({ mode: 'override', title: '말랑하냥 : 반짝이 슬라임 데이' });
+    expect(draftWarnings(draft, { [dayIds[0]!]: '1일차', [dayIds[1]!]: '2일차' })).toEqual([]);
+    expect(boothStatus(rows, 'booth-mallang-slime')).toBeTruthy();
   });
 });

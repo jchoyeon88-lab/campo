@@ -121,6 +121,64 @@ async function markerScenario(name, run) {
     results.push({ name, passed: false, error: String(error) }); throw error;
   } finally { await page.close(); }
 }
+/** The real CampusMap over the fake MapLibre style stack (layerOrder.html): the native draw order after each prop change. */
+async function layerScenario(name, run) {
+  if (only && !only.test(name)) return;
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  const errors = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  page.setDefaultTimeout(7000);
+  try {
+    await page.goto(`${url}layerOrder.html`);
+    await page.waitForFunction(() => window.__campoSet && window.__campoLayerOrder().includes('app-festival-booth'));
+    await run(page);
+    assert.deepEqual(errors, []);
+    results.push({ name, passed: true }); console.log('PASS', name);
+  } catch (error) {
+    results.push({ name, passed: false, error: String(error) }); throw error;
+  } finally { await page.close(); }
+}
+/**
+ * Draw-order bands, bottom → top: map ground (walk areas, ways, indoor veil, floor outline, 3D glass, mapped buildings) <
+ * route and guidance lines < festival overlay < building names < place dots. Within a line, its white casing is below it.
+ */
+const LAYER_BANDS = [
+  /^app-(outdoor|indoor-mask|building-fill|building-border|3d-|mapped-|marked-)/,
+  /^app-(route|floor-|nav-step)/,
+  /^app-festival-/,
+  /^app-building-name-/,
+  /^app-place-dots$/,
+];
+function assertLayerOrder(order, label) {
+  const band = (id) => LAYER_BANDS.findIndex((re) => re.test(id));
+  for (const id of order) assert.notEqual(band(id), -1, `${label}: unknown layer ${id}`);
+  for (let i = 1; i < order.length; i++) assert.ok(band(order[i - 1]) <= band(order[i]), `${label}: ${order[i - 1]} is drawn over ${order[i]}\n${order.join('\n')}`);
+  for (const [below, above] of [['app-route-outline', 'app-route-line'], ['app-route-highlight-outline', 'app-route-highlight-line'], ['app-nav-step-outline', 'app-nav-step-line'], ['app-route-line', 'app-route-highlight-outline'], ['app-route-highlight-line', 'app-nav-step-outline'], ['app-festival-booth', 'app-festival-queue-line']]) {
+    if (order.includes(below) && order.includes(above)) assert.ok(order.indexOf(below) < order.indexOf(above), `${label}: ${below} over ${above}`);
+  }
+}
+/** The real BoothSheet for the example booth (boothSheet.html), its photos served from supabase/examples/booth-photos. */
+async function boothSheetScenario(name, run) {
+  if (only && !only.test(name)) return;
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  const errors = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  page.setDefaultTimeout(7000);
+  try {
+    await page.clock.setFixedTime(new Date('2026-12-03T12:00:00+09:00'));
+    await page.route('https://example-ref.supabase.co/storage/v1/object/public/festival-booth-photos/examples/*', async (route) => {
+      const file = new URL(route.request().url()).pathname.split('/').at(-1);
+      await route.fulfill({ status: 200, contentType: 'image/webp', path: join(root, 'supabase/examples/booth-photos', file) });
+    });
+    await page.goto(`${url}boothSheet.html`);
+    await run(page);
+    assert.deepEqual(errors, []);
+    results.push({ name, passed: true }); console.log('PASS', name);
+  } catch (error) {
+    await page.screenshot({ path: join(output, 'failure.png') }).catch(() => {});
+    results.push({ name, passed: false, error: String(error) }); throw error;
+  } finally { await page.close(); }
+}
 async function handoffSearch(page, expected) {
   await button(page, '여기까지 길찾기').click();
   await selected(page, '지도·길찾기');
@@ -804,6 +862,68 @@ try {
     await p.evaluate(async ([lng, lat]) => { window.__t.moving(lng, lat, 18.4); await window.__t.frame(); }, [lng0, lat0]);
     const zoomedOut = await p.evaluate(([lng, lat]) => ({ shown: window.__t.shown(), expected: window.__t.expected(lng, lat, 18.4) }), [lng0, lat0]);
     assert.deepEqual(zoomedOut.shown, zoomedOut.expected); assert.equal(zoomedOut.shown.filter((x) => x.startsWith('place-label:')).length, 0);
+  });
+  await layerScenario('CampusMap layer order: route and festival lines stay above buildings and walk areas through every mount', async (p) => {
+    const step = async (label, next, expect = []) => {
+      await p.evaluate((n) => window.__campoSet(n), next);
+      await p.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+      const order = await p.evaluate(() => window.__campoLayerOrder());
+      assertLayerOrder(order, label);
+      for (const id of expect) assert.ok(order.includes(id), `${label}: ${id} missing\n${order.join('\n')}`);
+      return order;
+    };
+    await step('first frame', {}, ['app-outdoor-plaza-fill', 'app-festival-queue-line', 'app-place-dots']);
+    await step('route', { route: true }, ['app-route-line']);
+    await step('festival on', { festival: true });
+    await step('building floors', { buildingId: 'bldg_A' }, ['app-floor-route']);
+    await step('back outdoors', { buildingId: null }, ['app-outdoor-plaza-fill', 'app-route-line']);
+    await step('mapped buildings shown after the route', { highlight: true, picked: 'bldg_A' }, ['app-mapped-building-fill']);
+    await step('guidance step and slope highlight', { step: true, highlight: false, picked: null }, ['app-nav-step-line', 'app-route-highlight-line']);
+    await step('festival off and on', { festival: false });
+    await step('festival on again', { festival: true });
+    await step('route off and on', { route: false, step: false });
+    await step('route again', { route: true, highlight: true });
+    await step('in and out of a building again', { buildingId: 'bldg_A' });
+    await step('outdoors again', { buildingId: null }, ['app-outdoor-way-walk']);
+  });
+  await boothSheetScenario('festival booth sheet: example booth 말랑하냥 shows its title, ▾ opens text and photos that scroll, day 2 overrides', async (p) => {
+    const NAME = '말랑하냥 : 수제 슬라임 공방';
+    const sheet = p.getByLabel('축제 부스', { exact: true });
+    await sheet.getByRole('heading', { name: NAME }).waitFor();
+    await text(p, '애지문·사자상 앞 · 1번 · GATE C 근처').waitFor();
+    await text(p, '1일차·2일차 모두 운영합니다').waitFor();
+    // The day title is the booth name itself: the name is not repeated under it.
+    assert.equal(await sheet.getByText(NAME, { exact: true }).count(), 1);
+    assert.equal(await sheet.locator('img').count(), 0);
+    await p.screenshot({ path: join(output, 'booth-sheet-closed.png') });
+    await button(p, '상세 펼치기').click();
+    await button(p, '상세 접기').waitFor();
+    await text(p, '애지문 사자상 앞에서 말랑하냥이 직접 만든 수제 슬라임을 소개합니다.', { exact: false }).waitFor();
+    const images = sheet.locator('img');
+    assert.equal(await images.count(), 2);
+    await p.waitForFunction(() => [...document.querySelectorAll('img')].every((img) => img.complete && img.naturalWidth > 0));
+    assert.deepEqual(await images.evaluateAll((list) => list.map((img) => [img.naturalWidth, img.naturalHeight, img.alt])), [[1280, 960, '오늘 만든 슬라임 세 가지(예시 사진)'], [960, 1280, '만들기 체험 테이블(예시 사진)']]);
+    // The detail is its own scroll area inside the sheet's height limit: the second photo is below the fold until it scrolls.
+    const card = await sheet.evaluate((el) => el.getBoundingClientRect().height);
+    assert.ok(card <= 520 + 1, `sheet ${card}px is over its maxHeight`);
+    // The vertical ScrollView around the photos (nearest ancestor that scrolls on y).
+    await images.first().evaluate((img) => { let el = img.parentElement; while (el && getComputedStyle(el).overflowY !== 'auto') el = el.parentElement; el.setAttribute('data-test-scroller', ''); });
+    const scroller = sheet.locator('[data-test-scroller]');
+    const before = await scroller.evaluate((el) => ({ top: el.scrollTop, scrollHeight: el.scrollHeight, clientHeight: el.clientHeight }));
+    assert.ok(before.scrollHeight > before.clientHeight + 100, JSON.stringify(before));
+    const inView = () => images.last().evaluate((img) => { const r = img.getBoundingClientRect(); const box = img.closest('[aria-label="축제 부스"]').getBoundingClientRect(); return r.top < box.bottom - 8; });
+    assert.equal(await inView(), false);
+    await p.screenshot({ path: join(output, 'booth-sheet-open.png') });
+    await scroller.evaluate((el) => { el.scrollTop = el.scrollHeight; });
+    assert.ok(await scroller.evaluate((el) => el.scrollTop) > 0);
+    assert.equal(await inView(), true);
+    await p.screenshot({ path: join(output, 'booth-sheet-scrolled.png') });
+    await button(p, '2일차 2026-12-04').click();
+    await sheet.getByRole('heading', { name: '말랑하냥 : 반짝이 슬라임 데이' }).waitFor();
+    assert.equal(await sheet.getByText(NAME, { exact: true }).count(), 1);
+    await text(p, '2일차에는 반짝이 파츠를 무료로 더해 드립니다.', { exact: false }).waitFor();
+    assert.equal(await sheet.locator('img').count(), 0);
+    await button(p, '닫기').click(); await text(p, '시트 닫힘').waitFor();
   });
   for (const size of [{ width: 320, height: 568 }, { width: 390, height: 844 }, { width: 430, height: 932 }, { width: 1024, height: 1366 }, { width: 320, height: 568, fontScale: 1.6 }]) {
     await scenario(`layout ${size.width}x${size.height} font ${size.fontScale ?? 1}`, async (p) => {
