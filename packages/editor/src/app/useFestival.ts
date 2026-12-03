@@ -38,6 +38,26 @@ import {
   type GatePatch,
   type QueuePatch,
 } from '../model/festival.ts';
+import {
+  addBoothPolygons,
+  addPlace,
+  alignBoothsIn,
+  boxSelectBooths,
+  moveBoothsBy,
+  removeBooths,
+  removePlace,
+  resizeBoothsTo,
+  rotateBoothsBy,
+  selectedBoothIds,
+  selectionOfBooths,
+  setBoothsAngle,
+  setPlace,
+  snapMove,
+  snapRotation,
+  snapTargetsFor,
+  toggleBooth,
+  type PlacePatch,
+} from '../model/festivalBooths.ts';
 
 export interface FestivalManager {
   /** 토글: 켜야 지도에 오버레이가 보이고 편집된다. 기본은 꺼짐. */
@@ -92,6 +112,31 @@ export interface FestivalManager {
   fileText: () => { path: string; text: string } | { error: string } | null;
   /** 저장이 끝났다: 오버레이에 저장 날짜를 적고 '바뀐 것 없음'으로 만든다. */
   markSaved: () => void;
+  /** 고른 부스 id들(하나·여러 개). */
+  boothIds: string[];
+  /** Shift+클릭: 부스를 고르기에 더하거나 뺀다. */
+  toggleBoothPick: (boothId: string) => void;
+  /** Shift+끌어 상자 안의 부스를 고른다(add면 더한다). */
+  boxSelect: (a: Position, b: Position, add: boolean) => void;
+  /** 마그넷(이웃 부스 변·대기열 기준선·건물 벽에 붙이기). 기본 켜짐. */
+  magnet: boolean;
+  setMagnet: (on: boolean) => void;
+  /** 끄는 거리를 마그넷으로 고친 값(마그넷이 꺼져 있으면 그대로). */
+  snapDrag: (ids: string[], dLng: number, dLat: number) => [number, number];
+  /** 고른 부스들을 함께 옮긴다(경도·위도 차, 마그넷 적용 뒤의 값). */
+  moveBoothsBy: (dLng: number, dLat: number) => void;
+  rotateBoothsBy: (angleDeg: number) => void;
+  setBoothsAngle: (angleDeg: number) => void;
+  resizeBooths: (widthM: number | null, depthM: number | null) => void;
+  alignBooths: (gapM: number) => void;
+  /** 이웃 부스·건물 벽 방향에 각도를 맞춘다(마그넷). */
+  snapBoothsAngle: () => void;
+  deleteBooths: () => void;
+  addPlace: (label: string, position: Position | null) => void;
+  updatePlace: (placeId: string, patch: PlacePatch) => void;
+  deletePlace: (placeId: string) => void;
+  /** 사진 블록을 부스로 더하고 그것들을 고른다. */
+  addPhotoBooths: (polygons: Position[][], zone: string | null) => void;
 }
 
 const PATCH_MAX = 50;
@@ -99,6 +144,8 @@ const PATCH_MAX = 50;
 export function useFestival(
   session: Session,
   notify: { info: (text: string) => void; fail: (text: string) => void; confirm: (question: string) => boolean },
+  /** 마그넷이 붙는 건물 외곽선(지도 편집 데이터). */
+  buildingRings: readonly (readonly Position[])[] = [],
 ): FestivalManager {
   const initial = useMemo(() => readFestivalOverlay(session.festival?.text ?? null), [session]);
   const [overlay, setOverlay] = useState<FestivalOverlay | null>(initial.overlay);
@@ -108,6 +155,7 @@ export function useFestival(
   const [draftWarnings, setDraftWarnings] = useState<string[]>([]);
   const [past, setPast] = useState<FestivalOverlay[]>([]);
   const [future, setFuture] = useState<FestivalOverlay[]>([]);
+  const [magnet, setMagnet] = useState(true);
 
   const { info, fail, confirm } = notify;
 
@@ -135,6 +183,11 @@ export function useFestival(
   // 고른 것이 사라졌으면(지우기·되돌리기) 고르기를 놓는다.
   useEffect(() => {
     if (!selection || !overlay) return;
+    if (selection.kind === 'booths') {
+      const left = selection.ids.filter((id) => overlay.booths.some((b) => b.id === id));
+      if (left.length !== selection.ids.length) setSelection(selectionOfBooths(left));
+      return;
+    }
     const gone = selection.kind === 'gate' ? !overlay.gates.some((g) => g.id === selection.id)
       : selection.kind === 'queue' ? !overlay.queues.some((q) => q.id === selection.id && q.segments.length > selection.segment)
         : !overlay.booths.some((b) => b.id === selection.id);
@@ -174,10 +227,13 @@ export function useFestival(
       if (run(removeQueue(overlay, selection.id), '대기열을 지웠습니다.')) setSelection(null);
     } else if (selection.kind === 'booth') {
       if (run(removeBooth(overlay, selection.id), '부스를 지웠습니다.')) setSelection(null);
+    } else if (selection.kind === 'booths') {
+      if (run(removeBooths(overlay, selection.ids), `부스 ${selection.ids.length}개를 지웠습니다.`)) setSelection(null);
     } else if (run(removeGate(overlay, selection.id), '게이트를 지웠습니다.')) {
       setSelection(null);
     }
   };
+  const boothIds = selectedBoothIds(selection);
 
   return {
     enabled,
@@ -292,6 +348,56 @@ export function useFestival(
       const stamped = { ...overlay, updated_at: new Date().toISOString().slice(0, 10) };
       setOverlay(stamped);
       setSavedText(festivalCanonical(stamped));
+    },
+    boothIds,
+    toggleBoothPick: (boothId) => setSelection((current) => toggleBooth(current, boothId)),
+    boxSelect: (a, b, add) => {
+      if (!overlay) return;
+      const next = boxSelectBooths(overlay, a, b, selection, add);
+      setSelection(next);
+      const n = selectedBoothIds(next).length;
+      info(n > 0 ? `부스 ${n}개를 골랐습니다. 끌어 함께 옮기거나 오른쪽 카드에서 돌리기·정렬을 하세요.` : '상자 안에 부스가 없습니다.');
+    },
+    magnet,
+    setMagnet,
+    snapDrag: (ids, dLng, dLat) => (overlay && magnet ? snapMove(overlay, ids, dLng, dLat, snapTargetsFor(overlay, ids, buildingRings)) : [dLng, dLat]),
+    moveBoothsBy: (dLng, dLat) => {
+      if (overlay) run(moveBoothsBy(overlay, boothIds, dLng, dLat));
+    },
+    rotateBoothsBy: (angleDeg) => {
+      if (overlay) run(rotateBoothsBy(overlay, boothIds, angleDeg));
+    },
+    setBoothsAngle: (angleDeg) => {
+      if (overlay) run(setBoothsAngle(overlay, boothIds, angleDeg), `각도를 ${Math.round(angleDeg * 10) / 10}°로 맞췄습니다.`);
+    },
+    resizeBooths: (widthM, depthM) => {
+      if (overlay) run(resizeBoothsTo(overlay, boothIds, widthM, depthM), '크기를 바꿨습니다.');
+    },
+    alignBooths: (gapM) => {
+      if (overlay) run(alignBoothsIn(overlay, boothIds, gapM), `부스 ${boothIds.length}개를 ${gapM} m 간격으로 정렬했습니다.`);
+    },
+    snapBoothsAngle: () => {
+      if (!overlay) return;
+      const delta = snapRotation(overlay, boothIds, buildingRings);
+      if (delta === null || Math.abs(delta) < 1e-3) { info('맞출 이웃 부스·건물 벽 방향이 4° 안에 없습니다.'); return; }
+      run(rotateBoothsBy(overlay, boothIds, delta), `이웃 방향에 맞춰 ${Math.round(delta * 10) / 10}° 돌렸습니다.`);
+    },
+    deleteBooths: () => {
+      if (overlay && run(removeBooths(overlay, boothIds), `부스 ${boothIds.length}개를 지웠습니다.`)) setSelection(null);
+    },
+    addPlace: (label, position) => {
+      if (overlay) run(addPlace(overlay, label, position), `축제 장소 "${label.trim()}"을(를) 더했습니다. 앱 축제 탭의 무대 길찾기가 이 이름으로 찾습니다.`);
+    },
+    updatePlace: (placeId, patch) => {
+      if (overlay) run(setPlace(overlay, placeId, patch), '축제 장소를 고쳤습니다.');
+    },
+    deletePlace: (placeId) => {
+      if (overlay) run(removePlace(overlay, placeId), '축제 장소를 지웠습니다.');
+    },
+    addPhotoBooths: (polygons, zone) => {
+      if (!overlay) return;
+      const { edit, ids } = addBoothPolygons(overlay, polygons, zone);
+      if (run(edit, `사진에서 부스 ${ids.length}개를 놓았습니다. 고른 채로 끌어 옮기거나 돌려 맞춰 주세요.`)) setSelection(selectionOfBooths(ids));
     },
   };
 

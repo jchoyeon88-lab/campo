@@ -9,6 +9,7 @@ import {
   queueLabel,
 } from '../model/festival.ts';
 import type { FestivalManager } from '../app/useFestival.ts';
+import { BoothGroupTools, BoothPhotoAtPlace, FestivalPlaces, type PickMap } from './FestivalBoothTools.tsx';
 
 const CATEGORY_LABEL: Record<BoothCategory, string> = {
   food: '음식', goods: '물품', game: '게임', experience: '체험', stage: '무대', info: '안내', emergency: '응급', other: '기타',
@@ -26,9 +27,16 @@ interface Props {
   gatePick: boolean;
   onGatePick: (on: boolean) => void;
   photoOpen: boolean;
+  /** 지도에서 한 점을 찍어 받기(장소 자리·부스 배치 자리). */
+  pickMap: PickMap;
+  /** 지금 지도에서 찍는 중인 것(없으면 null). */
+  picking: string | null;
+  /** 장소 이름으로 자리를 찾을 건물(이름·외곽선)과 캠퍼스 중심. */
+  buildings: { id: string; name?: string | null; ring: Position[] }[];
+  center: Position;
 }
 
-export function FestivalPanel({ manager, campusName, onClose, onOpenPhoto, boothDraw, onBoothDraw, gatePick, onGatePick, photoOpen }: Props) {
+export function FestivalPanel({ manager, campusName, onClose, onOpenPhoto, boothDraw, onBoothDraw, gatePick, onGatePick, photoOpen, pickMap, picking, buildings, center }: Props) {
   const { overlay, selection } = manager;
   return (
     <aside className="festival-panel" aria-label="축제 오버레이 편집">
@@ -155,8 +163,9 @@ export function FestivalPanel({ manager, campusName, onClose, onOpenPhoto, booth
                 <li key={booth.id}>
                   <button
                     type="button"
-                    className={selection?.kind === 'booth' && selection.id === booth.id ? 'row on' : 'row'}
-                    onClick={() => manager.select({ kind: 'booth', id: booth.id })}
+                    className={manager.boothIds.includes(booth.id) ? 'row on' : 'row'}
+                    onClick={(e) => (e.shiftKey ? manager.toggleBoothPick(booth.id) : manager.select({ kind: 'booth', id: booth.id }))}
+                    title="Shift+클릭으로 여러 개 고르기"
                   >
                     <span className="swatch" style={{ background: boothColor(overlay, booth) }} aria-hidden="true" />
                     {boothLabel(booth)}
@@ -168,7 +177,24 @@ export function FestivalPanel({ manager, campusName, onClose, onOpenPhoto, booth
             </ul>
           </Section>
 
+          <Section title="부스 도구">
+            <label className="festival-field">
+              마그넷(이웃 부스 변·대기열 기준선·건물 벽에 붙이기)
+              <input type="checkbox" checked={manager.magnet} onChange={(e) => manager.setMagnet(e.target.checked)} />
+            </label>
+            <p className="festival-hint">부스를 눌러 고르고, 안쪽을 끌어 옮깁니다. Shift+클릭으로 여러 개를 고르거나 Shift+끌기로 상자 안 부스를 한꺼번에 고릅니다.</p>
+          </Section>
+
+          <Section title="장소에 배치표 사진으로 부스 만들기">
+            <BoothPhotoAtPlace manager={manager} overlay={overlay} buildings={buildings} center={center} pickMap={pickMap} picking={picking} />
+          </Section>
+
+          <Section title={`축제 장소 (${overlay.places?.length ?? 0})`}>
+            <FestivalPlaces manager={manager} overlay={overlay} pickMap={pickMap} picking={picking} />
+          </Section>
+
           {selection && <SelectedEditor manager={manager} overlay={overlay} />}
+          {(selection?.kind === 'booth' || selection?.kind === 'booths') && <BoothGroupTools manager={manager} overlay={overlay} />}
         </>
       )}
     </aside>
@@ -249,6 +275,7 @@ function SelectedEditor({ manager, overlay }: { manager: FestivalManager; overla
     );
   }
 
+  if (selection.kind === 'booths') return null;
   const booth = overlay.booths.find((b) => b.id === selection.id);
   if (!booth) return null;
   return (

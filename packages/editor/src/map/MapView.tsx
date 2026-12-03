@@ -30,7 +30,7 @@ import {
 } from './layers.ts';
 import { FESTIVAL_EDIT_SOURCE, FESTIVAL_SOURCE, festivalEditGeoJSON, festivalGeoJSON, festivalLayers } from './festivalLayers.ts';
 import { festivalEditable, festivalHitAt, type FestivalSelection } from '../model/festival.ts';
-import type { FestivalOverlay } from '@campo/core';
+import { moveBooths, type FestivalOverlay } from '@campo/core';
 import { WebMercatorViewport, type Layer } from '@deck.gl/core';
 import { PathLayer } from '@deck.gl/layers';
 import { MapboxOverlay } from '@deck.gl/mapbox';
@@ -91,6 +91,16 @@ export interface FestivalView {
   onBoothDrawn?: (a: Position, b: Position) => void;
   /** 사진 기준점·새 게이트 자리 맞추기: 값이 있으면 지도 클릭이 고르기 대신 그 자리를 넘긴다. */
   onPickPoint?: ((at: Position) => void) | null;
+  /** 고른 부스 id들(여러 개면 함께 끈다). */
+  boothIds?: readonly string[];
+  /** Shift+클릭한 부스: 고르기에 더하거나 뺀다. */
+  onToggleBooth?: (boothId: string) => void;
+  /** Shift+끌어 그린 상자(두 모서리). Ctrl/⌘를 함께 누르면 add(지금 고른 것에 더하기). */
+  onBoxSelectBooths?: (a: Position, b: Position, add: boolean) => void;
+  /** 고른 부스 여러 개를 끌어 놓았다(마그넷을 적용한 경도·위도 차). */
+  onMoveBooths?: (dLng: number, dLat: number) => void;
+  /** 끄는 거리를 마그넷으로 고친다(이웃 부스 변·기준선·건물 벽). 없으면 그대로. */
+  snapDrag?: (ids: string[], dLng: number, dLat: number) => [number, number];
 }
 
 /** A right-click on a drawn line: which line, and the point or the segment (with the foot on it) under the pointer. */
@@ -356,15 +366,19 @@ export function MapView(props: Props) {
   /** 축제 오버레이: 꼭짓점 또는 고른 부스 전체를 끄는 동안의 점(놓으면 데이터가 바뀌어 다시 그린다). */
   const festivalDrag = useRef<
     | { kind: 'vertex'; index: number; points: Position[] }
-    | { kind: 'item'; points: Position[]; start: Position; origin: Position[] }
+    | { kind: 'item'; id: string; points: Position[]; start: Position; origin: Position[]; delta: [number, number] }
+    | { kind: 'group'; ids: string[]; start: Position; delta: [number, number] }
     | null
   >(null);
   /** 새 부스: 지도에서 찍은 첫 모서리(두 번째를 찍으면 사각형이 된다). */
   const boothFirst = useRef<Position | null>(null);
   const pushFestival = () => whenReady((map) => {
     const f = latest.current.festival;
-    (map.getSource(FESTIVAL_SOURCE) as GeoJSONSource | undefined)?.setData(festivalGeoJSON(f?.overlay ?? null));
-    (map.getSource(FESTIVAL_EDIT_SOURCE) as GeoJSONSource | undefined)?.setData(festivalEditGeoJSON(f?.overlay ?? null, f?.selection ?? null, festivalDrag.current?.points));
+    const fd = festivalDrag.current;
+    // 여러 부스를 끄는 동안은 그 부스들을 옮긴 오버레이로 미리 보여 준다.
+    const overlay = f && fd?.kind === 'group' ? { ...f.overlay, booths: moveBooths(f.overlay.booths, fd.ids, fd.delta[0], fd.delta[1]) } : f?.overlay ?? null;
+    (map.getSource(FESTIVAL_SOURCE) as GeoJSONSource | undefined)?.setData(festivalGeoJSON(overlay));
+    (map.getSource(FESTIVAL_EDIT_SOURCE) as GeoJSONSource | undefined)?.setData(festivalEditGeoJSON(overlay, f?.selection ?? null, fd && fd.kind !== 'group' ? fd.points : undefined));
   });
   /** 지금 고른 것의 꼭짓점·변(끄는 동안이면 옮긴 자리로). */
   const festivalTarget = () => {
@@ -372,7 +386,8 @@ export function MapView(props: Props) {
     if (!f) return null;
     const editable = festivalEditable(f.overlay, f.selection);
     if (!editable) return null;
-    return { editable, points: festivalDrag.current?.points ?? editable.points };
+    const fd = festivalDrag.current;
+    return { editable, points: fd && fd.kind !== 'group' ? fd.points : editable.points };
   };
 
   useEffect(() => {
@@ -759,6 +774,10 @@ export function MapView(props: Props) {
       if (latest.current.outline) return; // 외곽선 수정 works with drags and right-clicks only
       if (latest.current.plazaEdit) return; // 평지 모양 수정 too
       const fest = latest.current.festival;
+      if (fest && suppressFestClick) {
+        suppressFestClick = false;
+        return;
+      }
       if (fest) {
         // 사진 기준점·새 게이트 자리 맞추기: 그 자리를 넘기고 고르기는 하지 않는다.
         if (fest.onPickPoint) return fest.onPickPoint(toMap(e.point));
@@ -774,7 +793,13 @@ export function MapView(props: Props) {
           }
           return;
         }
-        return fest.onSelect(festivalHitAt(fest.overlay, toScreen, e.point, PICK_PX));
+        const hit = festivalHitAt(fest.overlay, toScreen, e.point, PICK_PX);
+        // Shift+클릭: 부스를 고르기에 더하거나 뺀다(상자 끌기는 mousedown에서 따로 다룬다).
+        if (e.originalEvent.shiftKey && fest.onToggleBooth) {
+          if (hit?.kind === 'booth') fest.onToggleBooth(hit.id);
+          return;
+        }
+        return fest.onSelect(hit);
       }
       if (latest.current.plazaMerge) {
         // 평지 합치기: the side under the click (a miss is reported so the status line can say how to pick).
@@ -869,6 +894,10 @@ export function MapView(props: Props) {
     // ---- node drag and box select (선택 tool) ----
     let press: { nodeId?: string; edgeId?: string; x: number; y: number } | null = null;
     let box: { x: number; y: number; el: HTMLDivElement } | null = null;
+    /** 축제 부스 상자 고르기(Shift+끌기). 노드 상자와 따로 둔다. */
+    let festBox: { x: number; y: number; el: HTMLDivElement; add: boolean } | null = null;
+    /** 상자를 놓은 직후의 click(Shift+클릭으로 읽힐 것)을 한 번 건너뛴다. */
+    let suppressFestClick = false;
     let drag: ActiveDrag | null = null;
     /** A point of the selected 고도 단절선 being pulled. */
     let lineDrag: { id: string; index: number; coords: Position[] } | null = null;
@@ -1012,6 +1041,29 @@ export function MapView(props: Props) {
       }
       const fest = latest.current.festival;
       if (fest && !latest.current.plazaMerge) {
+        suppressFestClick = false;
+        // Shift+끌기: 부스 상자 고르기(놓을 때 상자 안 부스를 고른다).
+        if (e.originalEvent.shiftKey && e.originalEvent.button === 0 && fest.onBoxSelectBooths && !fest.drawBooth && !fest.onPickPoint) {
+          e.preventDefault();
+          const el = document.createElement('div');
+          el.className = 'box-select';
+          el.style.cssText = `left:${e.point.x}px;top:${e.point.y}px;width:0;height:0`;
+          map.getContainer().appendChild(el);
+          festBox = { x: e.point.x, y: e.point.y, el, add: e.originalEvent.ctrlKey || e.originalEvent.metaKey };
+          return;
+        }
+        // 여러 부스를 고른 채 그중 하나를 누르면 함께 끈다.
+        const group = fest.boothIds ?? [];
+        if (group.length >= 2 && e.originalEvent.button === 0) {
+          const hit = festivalHitAt(fest.overlay, toScreen, e.point, PICK_PX);
+          if (hit?.kind === 'booth' && group.includes(hit.id)) {
+            e.preventDefault();
+            festivalDrag.current = { kind: 'group', ids: [...group], start: toMap(e.point), delta: [0, 0] };
+            map.getContainer().setAttribute('data-dragging', 'true');
+            map.getCanvas().style.cursor = 'grabbing';
+            return;
+          }
+        }
         const h = e.originalEvent.button === 0 ? festivalVertexAt(e.point) : null;
         const t = festivalTarget();
         if (h && t) {
@@ -1026,7 +1078,7 @@ export function MapView(props: Props) {
           && festivalHitAt(fest.overlay, toScreen, e.point, PICK_PX)?.kind === 'booth') {
           e.preventDefault();
           const origin = t.points.map((p): Position => [p[0], p[1]]);
-          festivalDrag.current = { kind: 'item', points: origin.map((p): Position => [p[0], p[1]]), start: toMap(e.point), origin };
+          festivalDrag.current = { kind: 'item', id: t.editable.id, points: origin.map((p): Position => [p[0], p[1]]), start: toMap(e.point), origin, delta: [0, 0] };
           map.getContainer().setAttribute('data-dragging', 'true');
           map.getCanvas().style.cursor = 'grabbing';
         }
@@ -1136,11 +1188,21 @@ export function MapView(props: Props) {
           pushFestival();
           return;
         }
-        if (fd?.kind === 'item') {
+        if (fd?.kind === 'item' || fd?.kind === 'group') {
           const now = toMap(e.point);
-          const [dx, dy] = [now[0] - fd.start[0], now[1] - fd.start[1]];
-          fd.points = fd.origin.map((p): Position => [p[0] + dx, p[1] + dy]);
+          const raw: [number, number] = [now[0] - fd.start[0], now[1] - fd.start[1]];
+          // 마그넷: Alt를 누르면 붙이지 않는다.
+          const snap = latest.current.festival?.snapDrag;
+          const ids = fd.kind === 'group' ? fd.ids : [fd.id];
+          fd.delta = snap && !e.originalEvent.altKey ? snap(ids, raw[0], raw[1]) : raw;
+          if (fd.kind === 'item') fd.points = fd.origin.map((p): Position => [p[0] + fd.delta[0], p[1] + fd.delta[1]]);
           pushFestival();
+          return;
+        }
+        if (festBox) {
+          const x = Math.min(festBox.x, e.point.x);
+          const y = Math.min(festBox.y, e.point.y);
+          festBox.el.style.cssText = `left:${x}px;top:${y}px;width:${Math.abs(e.point.x - festBox.x)}px;height:${Math.abs(e.point.y - festBox.y)}px`;
           return;
         }
         const fest = latest.current.festival;
@@ -1215,7 +1277,19 @@ export function MapView(props: Props) {
         map.getCanvas().style.cursor = '';
         const to = toMap(e.point);
         if (fd.kind === 'vertex') latest.current.festival?.onMoveVertex(fd.index, to);
-        else latest.current.festival?.onMoveItem?.(to[0] - fd.start[0], to[1] - fd.start[1]);
+        else if (fd.kind === 'group') latest.current.festival?.onMoveBooths?.(fd.delta[0], fd.delta[1]);
+        else latest.current.festival?.onMoveItem?.(fd.delta[0], fd.delta[1]);
+        return;
+      }
+      if (festBox) {
+        const fb = festBox;
+        festBox = null;
+        fb.el.remove();
+        // 거의 움직이지 않았으면 상자가 아니라 Shift+클릭이다(click이 고르기에 더하거나 뺀다).
+        if (Math.hypot(e.point.x - fb.x, e.point.y - fb.y) >= DRAG_PX) {
+          latest.current.festival?.onBoxSelectBooths?.(toMap({ x: fb.x, y: fb.y } as ScreenPoint), toMap(e.point), fb.add);
+          suppressFestClick = true;
+        }
         return;
       }
       press = null;
@@ -1243,6 +1317,10 @@ export function MapView(props: Props) {
         festivalDrag.current = null;
         map.getContainer().removeAttribute('data-dragging');
         pushFestival();
+      }
+      if (festBox) {
+        festBox.el.remove();
+        festBox = null;
       }
       if (outlineDrag.current) {
         // Let go outside the map: the corner goes back.
