@@ -173,10 +173,12 @@ export const EMPTY_FRAME: FestivalOverlayFrame = { overlay: null, collection: EM
  * `selectedGateId`가 있으면 그 게이트(와 그 대기열)만 선명하고 나머지는 `dim: 1`(저채도·반투명)이 된다.
  * 없으면 전부 선명하다(전체 보기).
  */
-export function festivalOverlayFrame(overlay: FestivalOverlay | null, selectedGateId: string | null): FestivalOverlayFrame {
+export function festivalOverlayFrame(overlay: FestivalOverlay | null, selectedGateId: string | null, focusBoothIds?: readonly string[] | null): FestivalOverlayFrame {
   if (!overlay) return EMPTY_FRAME;
   const selected = selectedGateId !== null && overlay.gates.some((gate) => gate.id === selectedGateId) ? selectedGateId : null;
-  const isDim = (gateId: string | null | undefined) => selected !== null && typeof gateId === 'string' && gateId !== selected;
+  // 축제 탭 미니 지도: 고른 구역·부스 블록(focusBoothIds)만 선명하고 다른 블록·게이트·대기열은 저채도로 둔다.
+  const focus = focusBoothIds && focusBoothIds.length > 0 ? new Set(focusBoothIds) : null;
+  const isDim = (gateId: string | null | undefined) => focus !== null || (selected !== null && typeof gateId === 'string' && gateId !== selected);
 
   const queues: FestivalQueueView[] = overlay.queues.map((queue) => {
     const gate = overlay.gates.find((item) => item.id === queue.gate_id);
@@ -217,7 +219,9 @@ export function festivalOverlayFrame(overlay: FestivalOverlay | null, selectedGa
         ? overlay.booths.find((booth) => booth.id === properties.booth_id)?.gate_id ?? null
         : null;
       const gateId = properties.layer === 'festival-booth' ? boothGateId : properties.gate_id ?? null;
-      const dim: 0 | 1 = isDim(gateId) ? 1 : 0;
+      const dim: 0 | 1 = focus !== null && properties.layer === 'festival-booth'
+        ? (focus.has(String(properties.booth_id)) ? 0 : 1)
+        : isDim(gateId) ? 1 : 0;
       return {
         type: 'Feature' as const,
         id: feature.id,

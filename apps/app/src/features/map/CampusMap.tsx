@@ -90,7 +90,8 @@ const CampusMapView = memo(function CampusMapView({ center, label, route, from, 
     ? { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: stepFocus.coordinates } } : null), [stepFocus]);
   const indoor = useMemo(() => floorLines(graph, buildingId, level, route), [graph, buildingId, level, route]);
   // 축제 오버레이: 고른 게이트 기준으로 선명/저채도 Feature를 만들고, 미터 폭은 지금 배율의 픽셀로 환산한다.
-  const festivalFrame = useMemo(() => festivalOverlayFrame(festival?.overlay ?? null, festival?.selectedGateId ?? null), [festival?.overlay, festival?.selectedGateId]);
+  const festivalFrame = useMemo(() => festivalOverlayFrame(festival?.overlay ?? null, festival?.selectedGateId ?? null, festival?.focusBoothIds),
+    [festival?.overlay, festival?.selectedGateId, festival?.focusBoothIds]);
   const festivalPaints = useMemo(() => festivalLayerPaints(center.lat), [center.lat]);
   const wayAreas = useMemo(() => outdoorPlazas(graph), [graph]);
   const wayLines = useMemo(() => outdoorLines(graph), [graph]);
@@ -200,6 +201,12 @@ const CampusMapView = memo(function CampusMapView({ center, label, route, from, 
   // points (or the user dragging an interactive preview) never pulls the camera back.
   const inlineBounds = useMemo(() => {
     if (!inline) return null;
+    // 축제 탭에서 구역·부스를 고르면(focusBoothIds) 그 블록들에만 맞춘다(게이트는 넣지 않는다).
+    const focusIds = festival?.focusBoothIds?.length ? new Set(festival.focusBoothIds) : null;
+    if (focusIds) {
+      const focused = (festival?.overlay.booths ?? []).filter((booth) => focusIds.has(booth.id));
+      return routeBounds([...places, ...focused.flatMap((booth) => booth.polygon.map(([lng, lat]) => ({ lng, lat })))]);
+    }
     const blocks = festival?.overlay.booths ?? [];
     const gatePoints = blocks.length
       ? (festival?.overlay.gates ?? []).flatMap((gate) => gate.position ? [{ lng: gate.position[0], lat: gate.position[1] }] : [])

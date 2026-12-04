@@ -48,9 +48,10 @@ describe('[1] 부스 이름 앞 「번호. 」 떼기 (boothDisplayName)', () =>
   it('오버레이 부스 머리(boothHeader)·목록·지도 라벨·상세 제목이 같은 헬퍼를 쓴다(번호 타일은 그대로)', () => {
     const overlay = { booths: [{ id: 'b', name: '12. HVC 주점', number: 12, zone: '한마당 주점' }], gates: [] };
     expect(boothHeader(overlay, 'b')).toEqual({ name: 'HVC 주점', location: '한마당 주점 · 12번' });
-    expect(FESTIVAL).toContain('<Text style={st.cardTitle}>{boothDisplayName(stall.name)}</Text>');
+    // 부스 목록은 오버레이 블록 줄(boothRows.ts, 이름은 boothDisplayName으로 번호를 뗀 것)이고 번호는 타일로만 보인다.
+    expect(FESTIVAL).toContain('<Text style={st.cardTitle}>{row.name}</Text>');
     expect(FESTIVAL).toContain('title={boothDisplayName(stall.name)}');
-    expect(FESTIVAL).toContain("{number ?? '·'}");
+    expect(FESTIVAL).toContain("{row.mapNumber ?? '·'}");
     expect(BOOTH_MAP).toContain('const name = boothDisplayName(stall.name);');
     expect(BOOTH_MAP).toContain('`${number}번 ${name}`');
   });
@@ -84,13 +85,15 @@ describe('[2] 지도 위치가 없는 부스는 목록·개수·칩에 넣지 �
   it('예시(mock) 부스는 모두 지도 위치가 없어 목록에 나오지 않는다', () => {
     expect(DEMO_CONTENT.stalls.filter((row) => stallHasPosition(row, nodes))).toEqual([]);
   });
-  it('화면: 목록·HeroStat·섹션 배지·구역 칩이 같은 기준(hasPosition)을 쓰고 「지도 위치 미등록」 줄이 없다', () => {
-    expect(FESTIVAL).toContain('const hasPosition = useCallback((stall: FestivalStall) => stallHasPosition(stall, nodes), [nodes]);');
-    expect(FESTIVAL).toContain('const areas = stallAreas(data, currentDay?.id, hasPosition);');
-    expect(FESTIVAL).toContain('.filter((row) => inArea(row, currentArea) && hasPosition(row))');
-    expect(FESTIVAL).toContain('value={`${mappedDayStalls.length}곳`}');
-    expect(FESTIVAL).toContain('trailing={<Badge label={`${stalls.length}곳`} tone="navy" />}');
+  it('화면: 부스 목록·HeroStat·섹션 배지·구역 칩은 서버 부스 줄이 아니라 축제 오버레이 블록(boothRows)에서 만든다', () => {
+    // festival_stalls 줄은 node_id가 비어 있어 0곳이 됐다. 지도 탭과 같은 블록 + 날짜별 정보로 센다(test/festivalBoothRows.test.ts).
+    expect(FESTIVAL).toContain("const dayRows = useMemo(() => boothRowsForDay({ ...boothInput, dayId: currentDay?.id, nodes }), [boothInput, currentDay?.id, nodes]);");
+    expect(FESTIVAL).toContain('value={`${dayOpen.length}곳`}');
+    expect(FESTIVAL).toContain('trailing={<Badge label={`${shownOpen.length}곳`} tone="navy" />}');
+    expect(FESTIVAL).not.toContain('selectStalls(');
     expect(FESTIVAL).not.toContain('지도 위치 미등록');
+    // 이용 안내의 팔찌·굿즈 부스(서버 줄)는 그대로 지도 지점이 있을 때만 위치를 보인다.
+    expect(FESTIVAL).toContain('const hasPosition = useCallback((stall: FestivalStall) => stallHasPosition(stall, nodes), [nodes]);');
   });
 });
 
@@ -98,7 +101,10 @@ describe('[3] 축제 미니 지도: 고른 부스로 맞추고 손으로 움직�
   it('게이트는 전체 배치도(오버레이 부스 블록이 있을 때)일 때만 맞춤 범위에 들어간다', () => {
     expect(MAP).toContain('const gatePoints = blocks.length\n');
     expect(MAP).not.toContain('!places.length || blocks.length');
-    expect(BOOTH_MAP).toContain("overlay: showLayout ? overlay : { ...overlay, booths: [] }");
+    expect(BOOTH_MAP).toContain("overlay: blocks || showLayout ? overlay : { ...overlay, booths: [] }");
+    // 축제 탭 부스 목록·상세(blocks): 핀 없이 블록을 그리고, 고른 블록(focusBoothIds)에만 맞춘다(게이트는 넣지 않는다).
+    expect(MAP).toContain('const focusIds = festival?.focusBoothIds?.length ? new Set(festival.focusBoothIds) : null;');
+    expect(BOOTH_MAP).toContain('focusBoothIds: blocks && focusKey ? focusKey.split(\'|\') : null,');
   });
   it('맞춤은 범위가 바뀔 때만 다시 한다(사용자가 움직인 카메라를 되돌리지 않는다)', () => {
     expect(MAP).toContain("const inlineKey = inlineBounds ? inlineBounds.join(',') : '';");
@@ -110,13 +116,14 @@ describe('[3] 축제 미니 지도: 고른 부스로 맞추고 손으로 움직�
     expect(MAP).toContain('doubleTapZoom: interactive, doubleTapHoldZoom: false,');
     expect(BOOTH_MAP).toContain('<MapCanvas inline interactive center={center}');
     // 마커를 눌러 상세로 들어가는 동작은 그대로.
-    expect(BOOTH_MAP).toContain('if (stall) onSelect(stall);');
+    expect(BOOTH_MAP).toContain('if (stall) onSelect?.(stall);');
+    expect(BOOTH_MAP).toContain('{...(onBooth ? { onFestivalBooth: onBooth } : {})}');
   });
 });
 
 describe('[4] 구역 칩 라벨에 부스 수', () => {
   it('「전체」와 각 구역 칩이 그날 위치가 있는 부스 수를 보인다', () => {
-    expect(FESTIVAL).toContain("labels={Object.fromEntries(['전체', ...areas].map((item) => [item, areaChipLabel(mappedDayStalls, item)]))}");
+    expect(FESTIVAL).toContain("labels={Object.fromEntries(['전체', ...zones].map((item) => [item, zoneChipLabel(dayRows, item)]))}");
   });
 });
 
