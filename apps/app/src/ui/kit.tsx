@@ -10,13 +10,13 @@ export { Glass, registerGlassBackdrop } from './glass.tsx';
  * controls, filter chips, banners, the search field — and for floating cards over a soft aura; text stays navy on
  * high-opacity glass for contrast. Every pressable is at least 44pt tall.
  */
-export function Page({ title, subtitle, eyebrow, trailing, children, resetKey }: { title: string; subtitle?: string; eyebrow?: string; trailing?: ReactNode; children: ReactNode; resetKey?: string | number | null }) {
+export function Page({ title, subtitle, eyebrow, trailing, children, resetKey, quiet = false }: { quiet?: boolean; title: string; subtitle?: string; eyebrow?: string; trailing?: ReactNode; children: ReactNode; resetKey?: string | number | null }) {
   const window = useWindowDimensions();
   const layout = screenLayout(window.width, window.height, window.fontScale);
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   useEffect(() => { scroll.current?.scrollTo({ y: 0, animated: false }); }, [resetKey]);
   return <View style={s.page}>
-    <Aura />
+    {!quiet && <Aura />}
     <ScrollView ref={scroll} style={s.scroll} contentContainerStyle={[s.pageContent, { padding: layout.padding, maxWidth: layout.maxContentWidth, width: '100%', alignSelf: 'center' }]} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" automaticallyAdjustKeyboardInsets nestedScrollEnabled>
       <View style={s.pageHeader}>
         <View style={{ flex: 1, gap: 2 }}>
@@ -59,15 +59,17 @@ export function Button({ title, onPress, disabled = false, secondary = false, to
   return <Pressable accessibilityRole="button" accessibilityState={{ disabled }} disabled={disabled} onPress={onPress} style={({ pressed }) => [s.button, compact && s.buttonCompact, kind === 'secondary' && s.secondary, kind === 'ghost' && s.ghost, pressed && !disabled && (kind === 'primary' ? s.buttonPressed : s.secondaryPressed), disabled && s.disabled]}><Text style={kind === 'primary' ? s.buttonText : s.link}>{title}</Text></Pressable>;
 }
 /** Scrollable filter pills on a glass track. */
-export function Chips<T extends string>({ values, value, onChange }: { values: readonly T[]; value: T; onChange: (value: T) => void }) {
-  return <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.chips}>{values.map((item) => <Pressable key={item} accessibilityRole="button" accessibilityState={{ selected: value === item }} onPress={() => onChange(item)} style={[s.chip, value === item && s.selected]}><Text style={[s.chipText, value === item && s.chipTextSelected]}>{item}</Text></Pressable>)}</ScrollView>;
+export function Chips<T extends string>({ values, value, onChange, wrap = false }: { values: readonly T[]; value: T; onChange: (value: T) => void; wrap?: boolean }) {
+  const chips = values.map((item) => <Pressable key={item} accessibilityRole="button" accessibilityState={{ selected: value === item }} onPress={() => onChange(item)} style={[s.chip, value === item && s.selected]}><Text style={[s.chipText, value === item && s.chipTextSelected]}>{item}</Text></Pressable>);
+  return wrap ? <View style={[s.chips, s.wrappedChips]}>{chips}</View>
+    : <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.chips}>{chips}</ScrollView>;
 }
 /** Equal-width segmented control (2–4 options) on a glass track; the selected segment is a raised white pill. */
-export function Segmented<T extends string>({ values, value, onChange, labels, label }: { values: readonly T[]; value: T; onChange: (value: T) => void; labels?: Partial<Record<T, string>>; label?: string }) {
+export function Segmented<T extends string>({ values, value, onChange, labels, label, strong = false }: { strong?: boolean; values: readonly T[]; value: T; onChange: (value: T) => void; labels?: Partial<Record<T, string>>; label?: string }) {
   return <Glass radius={16} strength="soft" raised={false} style={s.segTrack}>
     <View accessibilityRole="tablist" accessibilityLabel={label} style={s.segRow}>{values.map((item) => {
       const on = item === value;
-      return <Pressable key={item} accessibilityRole="button" accessibilityState={{ selected: on }} onPress={() => onChange(item)} style={[s.seg, on && s.segOn]}><Text numberOfLines={1} style={[s.segText, on && s.segTextOn]}>{labels?.[item] ?? item}</Text></Pressable>;
+      return <Pressable key={item} accessibilityRole="button" accessibilityState={{ selected: on }} onPress={() => onChange(item)} style={[s.seg, on && s.segOn, on && strong && s.selected]}><Text numberOfLines={strong ? undefined : 1} style={[s.segText, on && s.segTextOn, on && strong && s.chipTextSelected]}>{labels?.[item] ?? item}</Text></Pressable>;
     })}</View>
   </Glass>;
 }
@@ -116,10 +118,13 @@ export function Meta({ label, value }: { label: string; value: string }) {
   return <View style={s.meta}><Text style={s.metaLabel}>{label}</Text><Text style={s.metaValue}>{value}</Text></View>;
 }
 /** A glass search field with a leading glyph. */
-export function SearchField({ value, onChangeText, placeholder, label }: { value: string; onChangeText: (value: string) => void; placeholder: string; label: string }) {
+export function SearchField({ value, onChangeText, placeholder, label, clearLabel }: { value: string; onChangeText: (value: string) => void; placeholder: string; label: string; clearLabel?: string }) {
   return <Glass radius={t.radii.field + 4} strength="strong" raised={false} style={s.searchWrap}>
     <Text style={s.searchGlyph}>⌕</Text>
-    <TextInput accessibilityLabel={label} placeholder={placeholder} placeholderTextColor={t.color.faint} value={value} onChangeText={onChangeText} style={s.searchInput} />
+    <TextInput accessibilityLabel={label} placeholder={placeholder} placeholderTextColor={clearLabel ? t.color.muted : t.color.faint} value={value} onChangeText={onChangeText} style={s.searchInput} />
+    {clearLabel && value.length > 0 && <Pressable accessibilityRole="button" accessibilityLabel={clearLabel} onPress={() => onChangeText('')} style={s.searchClear}>
+      <Text style={s.searchGlyph}>×</Text>
+    </Pressable>}
   </Glass>;
 }
 /** A timeline slot: time rail on the left, cards on the right. */
@@ -195,12 +200,13 @@ export const s = StyleSheet.create({
   cellRow: { flex: 1, minWidth: 0 }, cellStacked: { alignSelf: 'stretch' },
   chips: { gap: 8, paddingVertical: 2 },
   chip: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 16, borderRadius: t.radii.pill, borderWidth: 1, borderColor: t.glass.edge, backgroundColor: t.glass.fill },
+  wrappedChips: { flexDirection: 'row', flexWrap: 'wrap' },
   selected: { backgroundColor: t.color.text, borderColor: t.color.text },
   chipText: { color: t.color.text, fontSize: 14, fontWeight: '600' }, chipTextSelected: { color: 'white', fontWeight: '700' },
   segTrack: { padding: 4 }, segRow: { flexDirection: 'row', gap: 4 },
   seg: { flex: 1, minHeight: 44, minWidth: 0, borderRadius: 12, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 8 },
   segOn: { backgroundColor: t.color.surface, shadowColor: '#0B1F3A', shadowOpacity: 0.1, shadowRadius: 6, shadowOffset: { width: 0, height: 2 }, elevation: 2 },
-  segText: { fontSize: 14, fontWeight: '600', color: t.color.muted }, segTextOn: { color: t.color.text, fontWeight: '800' },
+  segText: { fontSize: 14, fontWeight: '600', color: t.color.muted, textAlign: 'center' }, segTextOn: { color: t.color.text, fontWeight: '800' },
   badge: { alignSelf: 'flex-start', paddingHorizontal: 8, paddingVertical: 3, borderRadius: t.radii.pill, maxWidth: '100%' },
   badgeText: { fontSize: 11, lineHeight: 15, fontWeight: '800' },
   section: { flexDirection: 'row', alignItems: 'flex-end', gap: 8, paddingTop: 10 },
@@ -222,6 +228,7 @@ export const s = StyleSheet.create({
   metaValue: { flex: 1, fontSize: 14, lineHeight: 20, color: t.color.text, fontWeight: '600' },
   searchWrap: { flexDirection: 'row', alignItems: 'center', paddingLeft: 14, minHeight: 50 },
   searchGlyph: { fontSize: 18, color: t.color.faint, marginRight: 6 },
+  searchClear: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
   searchInput: { flex: 1, minHeight: 48, paddingRight: 14, paddingVertical: 10, fontSize: t.type.body, color: t.color.text, minWidth: 0 },
   tlRow: { flexDirection: 'row', gap: 12 },
   tlRail: { width: 58, alignItems: 'flex-start' },

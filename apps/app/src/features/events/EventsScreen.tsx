@@ -12,7 +12,7 @@ import { Badge, Body, Button, Caption, Card, Chips, Empty, Hero, Meta, Notice, P
 import { theme as t, type Tone } from '../../ui/theme.ts';
 import { seoulTime } from '../essay/time.ts';
 
-const CATEGORY_TONE: Record<EventCategory, Tone> = { 입학: 'blue', 설명회: 'green', 강연: 'navy', 행사: 'amber', 공지: 'red' };
+const CATEGORY_TONE: Record<EventCategory, Tone> = { 입학: 'blue', 설명회: 'green', 강연: 'navy', 행사: 'amber', 공지: 'navy' };
 /** Korea calendar parts of an instant, independent of the device time zone. */
 function koreaParts(iso: string): { date: string; time: string } {
   const text = seoulTime(iso); // 'MM. DD. HH:mm' style from Intl in ko-KR
@@ -29,9 +29,11 @@ export function EventsScreen({ data, active = true, sourceMode = 'demo', sourceN
   const selected = data.events.find((row) => row.id === selectedId);
   const items = selectEvents(data, category, query, period);
   const sections = eventSections(items);
+  const pinnedCount = items.filter((event) => event.pinned).length;
+  const noEvents = sourceMode === 'live' && data.events.length === 0;
   useScreenBack(active && selectedId !== null, useCallback(() => setSelectedId(null), []));
   const open = (row: SchoolEvent) => { setLinkMessage(null); setSelectedId(row.id); };
-  return <Page resetKey={`${active}:${selectedId}`} title="학교행사" subtitle="설명회·특강·행사 안내">
+  return <Page resetKey={`${active}:${selectedId}`} quiet title="학교행사" subtitle="설명회·특강·행사 안내">
     <SourceNotice sourceMode={sourceMode} sourceNotice={sourceNotice} onReload={onReload} demoText={CONTENT_NOTICE} />
     {selected ? <>
       <Button tone="ghost" title="행사 목록으로" onPress={() => setSelectedId(null)} />
@@ -45,20 +47,23 @@ export function EventsScreen({ data, active = true, sourceMode = 'demo', sourceN
       </Card>
       <Card style={st.card}><DestinationActions destination={eventDestination(selected, sourceMode === 'demo')} />{!selected.nodeId && <Caption>길찾기를 누르면 장소 검색으로 이어집니다.</Caption>}</Card>
     </> : <>
-      <Segmented label="기간" values={['다가오는 행사', '전체'] as const} value={period} onChange={setPeriod} />
-      <Chips values={['전체', '입학', '설명회', '강연', '행사', '공지'] as const} value={category} onChange={setCategory} />
-      <SearchField label="학교행사 검색" placeholder="행사·장소·주최를 입력해 주세요" value={query} onChangeText={setQuery} />
+      <Segmented strong label="기간" labels={{ 전체: '전체 일정' }} values={['다가오는 행사', '전체'] as const} value={period} onChange={setPeriod} />
+      <Chips wrap values={['전체', '입학', '설명회', '강연', '행사', '공지'] as const} value={category} onChange={setCategory} />
+      <SearchField clearLabel="행사 검색어 지우기" label="학교행사 검색" placeholder="행사·장소·주최를 입력해 주세요" value={query} onChangeText={setQuery} />
       <View style={st.results}>
-        <Text style={st.filters}>{`기간 ${period} · 분류 ${category}`}</Text>
-        <Text accessibilityLiveRegion="polite" style={st.count}>{`행사 ${items.length}건입니다.`}</Text>
+        <Text style={st.filters}>{`기간 ${period === '전체' ? '전체 일정' : period} · 분류 ${category}`}</Text>
+        <View accessibilityLiveRegion="polite">
+          <Text style={st.count}>{`행사 ${items.length}건입니다.`}</Text>
+          <Text style={st.filters}>{`고정 공지 ${pinnedCount}건 · 일반 행사 ${items.length - pinnedCount}건`}</Text>
+        </View>
       </View>
       {items.length === 0 && <View style={st.section}>
-        <Empty message={sourceMode === 'live' && data.events.length === 0 ? '공개된 학교행사가 아직 없습니다.' : '조건에 맞는 행사가 없습니다. 기간, 분류 또는 검색어를 바꿔 주세요.'} />
-        <Button secondary title="전체 일정 보기" onPress={() => { setPeriod('전체'); setCategory('전체'); setQuery(''); }} />
+        <Empty message={noEvents ? '공개된 학교행사가 아직 없습니다.' : '조건에 맞는 행사가 없습니다. 기간, 분류 또는 검색어를 바꿔 주세요.'} />
+        {!noEvents && <Button compact secondary title="전체 일정 보기" onPress={() => { setPeriod('전체'); setCategory('전체'); setQuery(''); }} />}
       </View>}
       {sections.map((section) => section.title === '고정 공지'
         ? <View key={section.title} style={st.section}>
-          <SectionHeader title="고정 공지" trailing={<Badge label={`${section.data.length}건`} tone="red" />} />
+          <SectionHeader title="고정 공지" trailing={<Badge label={`${section.data.length}건`} tone="navy" />} />
           <View style={st.cardList}>
             {section.data.map((row) => <PinnedCard key={row.id} event={row} onOpen={() => open(row)} />)}
           </View>
@@ -80,32 +85,24 @@ export function EventsScreen({ data, active = true, sourceMode = 'demo', sourceN
 
 function EventCard({ event, onOpen }: { event: SchoolEvent; onOpen: () => void }) {
   return <Card style={st.card}>
-    <View style={st.wrap}><Badge label={event.category} tone={CATEGORY_TONE[event.category]} />{event.host && <Badge label={event.host} tone="neutral" />}</View>
     <Text accessibilityRole="header" style={st.title}>{event.title}</Text>
-    <EventTiming event={event} />
+    <View style={st.wrap}><Badge label={event.category} tone={CATEGORY_TONE[event.category]} />{event.host && <Text style={st.summary}>{event.host}</Text>}</View>
+    <Text style={st.summary}>{event.placeLabel ?? '장소 미정'}</Text>
     <Button compact secondary title="행사 상세 보기" onPress={onOpen} />
   </Card>;
 }
 
 function PinnedCard({ event, onOpen }: { event: SchoolEvent; onOpen: () => void }) {
   return <Card style={st.card}>
-    <View style={st.wrap}><Badge label="고정" tone="red" solid /><Badge label={event.category} tone={CATEGORY_TONE[event.category]} /></View>
-    <Text accessibilityRole="header" style={st.title}>고정 · {event.title}</Text>
-    <EventTiming event={event} singleLine />
+    <View style={st.wrap}><Badge label="📌 고정" tone="navy" /><Badge label={event.category} tone={CATEGORY_TONE[event.category]} /></View>
+    <Text accessibilityRole="header" style={st.title}>{event.title}</Text>
+    <Text style={st.summary}>{event.placeLabel ?? '장소 미정'}</Text>
+    <Text style={st.summary}>{event.allDay ? `${koreaParts(event.startsAt).date} · 종일` : `${seoulTime(event.startsAt)} (한국시간)`}</Text>
     {event.summary && <Text numberOfLines={2} style={st.summary}>{event.summary}</Text>}
     <Button compact secondary title="행사 상세 보기" onPress={onOpen} />
   </Card>;
 }
 
-function EventTiming({ event, singleLine = false }: { event: SchoolEvent; singleLine?: boolean }) {
-  const place = event.placeLabel ?? '장소 미정';
-  const start = `${seoulTime(event.startsAt)} (한국시간)`;
-  if (!singleLine) return <Caption>{`${place} · ${start}`}</Caption>;
-  return <View accessible accessibilityLabel={`${place} · ${start}`} style={st.timing}>
-    <Text numberOfLines={1} style={[st.meta, st.place]}>{place}</Text>
-    <Text numberOfLines={1} style={[st.meta, st.start]}>{`· ${start}`}</Text>
-  </View>;
-}
 
 const st = StyleSheet.create({
   section: { gap: t.space.sm },
@@ -125,9 +122,5 @@ const st = StyleSheet.create({
   count: { fontSize: t.type.heading, lineHeight: 24, fontWeight: '800', color: t.color.text },
   wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: t.space.xs },
   title: { fontSize: t.type.heading, lineHeight: 24, fontWeight: '800', color: t.color.text },
-  timing: { flexDirection: 'row', alignItems: 'baseline', gap: t.space.xs },
-  meta: { fontSize: t.type.micro, lineHeight: 18, color: t.color.muted },
-  place: { flexShrink: 1, minWidth: 0 },
-  start: { maxWidth: '80%' },
   summary: { fontSize: t.type.small, lineHeight: 19, color: t.color.muted },
 });

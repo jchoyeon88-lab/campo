@@ -253,7 +253,7 @@ try {
   });
   await scenario('event category and search, detail, route and favorite handoff', async (p) => {
     await p.clock.setFixedTime(new Date('2026-11-26T12:00:00+09:00'));
-    await tab(p, '학교행사').click(); await text(p, '고정 · 가상 행사 운영 안내').waitFor(); await button(p, '다가오는 행사').click(); await button(p, '강연').click();
+    await tab(p, '학교행사').click(); await text(p, '가상 행사 운영 안내').waitFor(); await button(p, '다가오는 행사').click(); await button(p, '강연').click();
     await p.getByRole('textbox', { name: '학교행사 검색' }).fill('가상 학술팀');
     assert.equal(await button(p, '행사 상세 보기').count(), 1); await button(p, '행사 상세 보기').click();
     await exactText(p, '가상 학술팀').waitFor(); assert.equal(await button(p, '원문 링크 없음').isDisabled(), true); await button(p, '즐겨찾기 추가').click(); await handoffSearch(p, '가상 강연관 201호');
@@ -264,7 +264,7 @@ try {
     await p.getByRole('textbox', { name: '학교행사 검색' }).fill('검색결과가없는문자열');
     await text(p, '조건에 맞는 행사가 없습니다').waitFor();
     await button(p, '전체 일정 보기').click(); assert.equal(await button(p, '행사 상세 보기').count(), 7);
-    await button(p, '공지').click(); await text(p, '고정 · 가상 행사 운영 안내').waitFor();
+    await button(p, '공지').click(); await text(p, '가상 행사 운영 안내').waitFor();
     assert.equal(await button(p, '행사 상세 보기').count(), 2);
     await tab(p, '내정보').click(); await button(p, 'Expo · MIT · 외부 링크 열기').click(); await button(p, '기기 앱 설정 열기').click();
     const links = await p.evaluate(() => window.__campoLinks);
