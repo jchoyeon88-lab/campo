@@ -152,25 +152,57 @@ describe('한마당 주점 부스 블록(축제 오버레이)', () => {
     }
   });
 
-  it('한마당 잔디광장 동쪽 길·우체국 앞 광장·학생복지관 서쪽 길에 무리를 이룬다', () => {
+  it('배치표 그대로: 11→13은 왼쪽 위에서 오른쪽 아래로, 2·3·4 / 6·5는 오른쪽 위로, 8·9·10은 세로로', () => {
     const center = (id: string): XY => {
       const ring = toXY(overlay.booths.find((b) => b.id === id)!.polygon);
       return [ring.reduce((s, p) => s + p[0], 0) / ring.length, ring.reduce((s, p) => s + p[1], 0) / ring.length];
     };
+    const angle = (id: string): number => boothRect(overlay.booths.find((b) => b.id === id)!.polygon)!.angleDeg;
+    const [a1, a2, a3] = ['booth-hanmadang-a1', 'booth-hanmadang-a2', 'booth-hanmadang-a3'].map(center);
+    const b1 = center('booth-hanmadang-b1');
+    const [c1, c2, c3, c4, c5] = ['c1', 'c2', 'c3', 'c4', 'c5'].map((k) => center(`booth-hanmadang-${k}`));
+    const d1 = center('booth-hanmadang-d1');
+    const [e1, e2, e3] = ['booth-hanmadang-e1', 'booth-hanmadang-e2', 'booth-hanmadang-e3'].map(center);
+
+    // 왼쪽 비스듬한 줄(11·12·13 = 2일차 9·10·11): 11번이 왼쪽 위, 13번이 오른쪽 아래. 긴 변은 줄을 따라간다.
+    expect(a2![0]).toBeGreaterThan(a1![0]);
+    expect(a2![1]).toBeLessThan(a1![1]);
+    expect(a3![0]).toBeGreaterThan(a2![0]);
+    expect(a3![1]).toBeLessThan(a2![1]);
+    for (const k of ['a1', 'a2', 'a3']) {
+      expect(angle(`booth-hanmadang-${k}`)).toBeLessThan(-35); // \ 방향(남동으로 내려간다)
+    }
+    // 1번은 11번 오른쪽 위에 나란히.
+    expect(b1![0]).toBeGreaterThan(a1![0]);
+    expect(b1![1]).toBeGreaterThan(a1![1]);
+    expect(angle('booth-hanmadang-b1')).toBeLessThan(-35);
+
+    // 가운데 6칸: 2는 3의 북서쪽, 4는 3의 북동쪽, 6은 3의 남동쪽, 5는 6의 북동쪽. 긴 변은 / 방향.
+    expect(c1![0]).toBeLessThan(c2![0]);
+    expect(c1![1]).toBeGreaterThan(c2![1]);
+    expect(c3![0]).toBeGreaterThan(c2![0]);
+    expect(c3![1]).toBeGreaterThan(c2![1]);
+    expect(c5![0]).toBeGreaterThan(c2![0]);
+    expect(c5![1]).toBeLessThan(c2![1]);
+    expect(c4![0]).toBeGreaterThan(c5![0]);
+    expect(c4![1]).toBeGreaterThan(c5![1]);
+    for (const k of ['c1', 'c2', 'c3', 'c4', 'c5']) {
+      expect(angle(`booth-hanmadang-${k}`)).toBeGreaterThan(20); // / 방향(북동으로 올라간다)
+    }
+
+    // 7번(d1)은 우체국 바로 위, 88계단 서쪽 끝 아래. 6칸 무리보다 남서쪽에 홀로 선다.
+    expect(d1![0]).toBeLessThan(c1![0]);
+    expect(d1![1]).toBeLessThan(c5![1]);
+
+    // 아래 세로 줄(8·9·10 = 2일차 7·8): 학생복지관 서쪽 길, 8번이 맨 위.
     const welfare = BUILDINGS.find((b) => b.name === '학생복지관')!;
     const welfareRing = toXY(welfare.ring);
     for (const id of ['booth-hanmadang-e1', 'booth-hanmadang-e2', 'booth-hanmadang-e3']) {
-      // 학생복지관 서쪽 길: 건물 서쪽 벽(x 최소)보다 서쪽에 있다.
       expect(center(id)[0]).toBeLessThan(Math.min(...welfareRing.map((p) => p[0])));
+      expect(Math.abs(angle(id))).toBeGreaterThan(80); // 세로
     }
-    // 비스듬한 줄(a)은 한 칸씩 북동으로 올라가고, 우체국 앞 두 줄(c)은 같은 방향으로 나란하다.
-    const a = ['a1', 'a2', 'a3'].map((k) => center(`booth-hanmadang-${k}`));
-    expect(a[1]![0]).toBeGreaterThan(a[0]![0]);
-    expect(a[1]![1]).toBeGreaterThan(a[0]![1]);
-    const c1 = center('booth-hanmadang-c1'), c2 = center('booth-hanmadang-c2'), c4 = center('booth-hanmadang-c4');
-    expect(c2![0]).toBeGreaterThan(c1![0]);
-    expect(c2![1]).toBeLessThan(c1![1]);
-    expect(c4![1]).toBeLessThan(c1![1]);
+    expect(e1![1]).toBeGreaterThan(e2![1]);
+    expect(e2![1]).toBeGreaterThan(e3![1]);
   });
 });
 
