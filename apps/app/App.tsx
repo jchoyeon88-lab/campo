@@ -3,6 +3,7 @@ import { memo, useCallback, useDeferredValue, useEffect, useState, type ReactNod
 import { BackHandler, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { MapScreen } from './src/features/map/MapScreen.tsx';
+import { deviceDefaultMode } from './src/state/deviceDefaultMode.ts';
 import { deviceFavorites } from './src/state/deviceFavorites.ts';
 import { AppStateProvider, useAppActions, useAppSelector } from './src/state/AppState.tsx';
 import type { Tab } from './src/state/model.ts';
@@ -66,5 +67,5 @@ function AppContent() {
   </SafeAreaView>;
 }
 export default function App() {
-  return <SafeAreaProvider><AppStateProvider favoritesStorage={deviceFavorites}><StatusBar style="dark" /><AppContent /></AppStateProvider></SafeAreaProvider>;
+  return <SafeAreaProvider><AppStateProvider favoritesStorage={deviceFavorites} defaultModeStorage={deviceDefaultMode}><StatusBar style="dark" /><AppContent /></AppStateProvider></SafeAreaProvider>;
 }

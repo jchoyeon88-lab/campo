@@ -283,7 +283,8 @@ export function MapScreen({ active = true, photoCatalog = EMPTY_PHOTO_CATALOG, p
   /** A tap outside the open building's outline (unknown outline: not outside). */
   const outsideIndoor = (point: RoutePoint) => indoorOutline !== null && !insideOutline(point, indoorOutline);
   useEffect(() => () => { gpsGeneration.current++; }, []);
-  useEffect(() => { setMode(defaultMode); setRequest(null); }, [defaultMode]);
+  // A preference change applies to an idle planner and to the next route, without dismissing an open result.
+  useEffect(() => { if (request === null && nav === null) setMode(defaultMode); }, [defaultMode]);
   // 다른 탭으로 가면 GPS를 끈다(센서는 active일 때만 켜진다). 안내 카드는 그대로 두어 돌아오면 이어서 본다.
   useEffect(() => { if (!active) { gpsGeneration.current++; setGpsBusy(false); } }, [active]);
   useEffect(() => { if (!route) dispatch({ type: 'clearEstimate' }); }, [route, dispatch]);
@@ -306,6 +307,7 @@ export function MapScreen({ active = true, photoCatalog = EMPTY_PHOTO_CATALOG, p
     setGateFocus(null);
     setFloorPicker(null); setBuildingList(false); setSearchBuilding(null);
     setView('plan');
+    setMode(defaultMode);
     const target = intent.destination;
     // 축제 탭에서 시작한 부스·게이트·동선은 축제 전용 지도(hanyang-seoul-festival)의 지점이다.
     // 다른 탭(논술·학교행사·지도)의 목적지는 그대로 일반 지도(hanyang-seoul)에서 찾는다.
@@ -326,7 +328,7 @@ export function MapScreen({ active = true, photoCatalog = EMPTY_PHOTO_CATALOG, p
       if (start) setFrom(start);
       // 출발지가 정해져 있으면(대기열 시작 지점, 또는 앞서 고른 출발지) 길찾기를 바로 시작한다.
       const origin = start ?? from;
-      const next = origin ? requestFor(origin, resolved.place, mode) : null;
+      const next = origin ? requestFor(origin, resolved.place, defaultMode) : null;
       if (next) { setRequest(next); setRouteEpoch((n) => n + 1); }
       // Route planning starts on the outdoor map even for a room: the user opens the building themselves.
       setSearch(null); setFlow(target.flow ?? null);
@@ -339,7 +341,7 @@ export function MapScreen({ active = true, photoCatalog = EMPTY_PHOTO_CATALOG, p
       setMessage(resolved.kind === 'search' ? resolved.message : '입장·퇴장 지점 연결이 아직 없습니다. 실제 출발지와 목적지를 직접 선택해 주세요.');
     }
     dispatch({ type: 'consumed', sequence: intent.sequence });
-  }, [intentState, base.runtime, festivalCampus.runtime, overlayState, demo, dispatch]);
+  }, [intentState, base.runtime, festivalCampus.runtime, overlayState, demo, defaultMode, dispatch]);
 
   function clearGps() { gpsGeneration.current++; setGpsBusy(false); setMessage(null); }
   function focusOn(point: RoutePoint) { setFocus({ lat: point.lat, lng: point.lng, key: ++focusKey.current }); }
@@ -401,7 +403,7 @@ export function MapScreen({ active = true, photoCatalog = EMPTY_PHOTO_CATALOG, p
     setBuildingId(null); setLevel(null);
     setMessage((old) => (old === INDOOR_OUTSIDE_HINT ? null : old));
   }
-  function closePlan() { clearGps(); setNav(null); setFrom(null); setTo(null); setRequest(null); setMapPick(null); setFlow(null); setRestroom(null); setRestroomGender('any'); setRoundTrip(false); setView('home'); setGateFocus(null); }
+  function closePlan() { clearGps(); setNav(null); setFrom(null); setTo(null); setRequest(null); setMapPick(null); setFlow(null); setRestroom(null); setRestroomGender('any'); setRoundTrip(false); setView('home'); setGateFocus(null); setMode(defaultMode); }
   function swap() {
     clearGps(); setNav(null); setFrom(to); setTo(from); setRequest(null); setMapPick(null); setFlow(null); setRestroom(null);
     findRoute(to, from);

@@ -138,12 +138,13 @@ export function MeScreen({ active = true, contentMode = 'demo' }: { active?: boo
 
 function FavoriteRow({ item, first, onGo, onRemove }: { item: Destination; first: boolean; onGo: () => void; onRemove: () => void }) {
   const kind = kindOf(item.kind);
+  const location = item.locationLabel || (item.searchTerm !== item.name ? item.searchTerm : null);
   return <View style={[st.fav, !first && st.favDivider]}>
     <View style={st.favHead}>
       <IconBubble glyph={kind.glyph} tone={kind.tone} size={40} />
       <View style={st.rowContent}>
         <Text style={st.rowTitle}>{item.name}</Text>
-        <Text style={st.secondaryText}>{[kind.label, item.campus === 'festival' ? '축제 지도' : '일반 지도', item.demo && '예시', item.locationLabel].filter(Boolean).join(' · ')}</Text>
+        <Text style={st.secondaryText}>{[kind.label, item.campus === 'festival' ? '축제 지도' : '일반 지도', item.demo && '예시', location].filter(Boolean).join(' · ')}</Text>
       </View>
       <Pressable accessibilityRole="button" accessibilityLabel={`${item.name} 즐겨찾기 해제`} onPress={onRemove} style={({ pressed }) => [st.starButton, pressed && st.pressed]}>
         <Text allowFontScaling={false} style={st.star}>★</Text>

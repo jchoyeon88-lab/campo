@@ -328,6 +328,32 @@ try {
     await button(p, '건물 목록').click();
     await button(p, /^제1공학관, /).waitFor();
   });
+  await scenario('Me default mode survives reload and stays separate from an open map route', async (p) => {
+    const settingsFile = 'fixture://campo-default-mode-v1.txt';
+    await tab(p, '내정보').click();
+    await radio(p, '휠체어 보행').click(); await radio(p, '계단 회피').click();
+    await checked(radio(p, '계단 회피'), true);
+    await p.getByRole('heading', { name: '계단 회피', exact: true }).waitFor();
+    await p.waitForFunction((path) => localStorage.getItem(path) === 'step_free', settingsFile);
+    await p.reload();
+    await button(p, '길찾기').click(); await onlyMode(p, '계단 없는 길');
+    await button(p, '길찾기 닫기').click();
+
+    await useDemo(p, '실내·계단·엘리베이터 시험', '정문 → 가상 408호 선택');
+    await button(p, '길찾기').click(); await text(p, '검사 경로 좌표').waitFor();
+    await button(p, '가장 빠른 길').click(); await onlyMode(p, '가장 빠른 길');
+    await tab(p, '내정보').click(); await radio(p, '계단 회피').waitFor();
+    await checked(radio(p, '계단 회피'), true);
+    await radio(p, '휠체어 보행').click(); await checked(radio(p, '휠체어 보행'), true);
+    await tab(p, '지도·길찾기').click(); await text(p, '검사 경로 좌표').waitFor();
+    await onlyMode(p, '가장 빠른 길');
+    await back(p); await back(p);
+    await button(p, '길찾기').click(); await onlyMode(p, '휠체어');
+
+    await p.waitForFunction((path) => localStorage.getItem(path) === 'wheelchair', settingsFile);
+    await p.evaluate((path) => localStorage.setItem(path, 'unknown-mode'), settingsFile);
+    await p.reload(); await button(p, '길찾기').click(); await onlyMode(p, '가장 빠른 길');
+  });
   await scenario('granted GPS centres the map and can become the start', async (p) => {
     await p.evaluate(() => { window.__campoGps = { lat: 37.5572, lng: 127.045 }; });
     await button(p, '내 위치로 이동').click(); await text(p, '검사 카메라 이동 1회').waitFor();
@@ -1057,12 +1083,24 @@ try {
       let i = 0;
       for (const name of ['지도·길찾기', '논술', '축제', '학교행사', '내정보']) {
         await tab(p, name).click(); await selected(p, name);
+        if (name === '내정보') await p.getByRole('heading', { name, exact: true }).waitFor();
         const metrics = await p.evaluate(() => ({ width: innerWidth, height: innerHeight, bodyWidth: document.body.scrollWidth, bodyHeight: document.body.scrollHeight, tabs: [...document.querySelectorAll('[role=tab]')].map((el) => { const r = el.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height }; }) }));
         assert.ok(metrics.bodyWidth <= size.width + 1, JSON.stringify(metrics));
         assert.ok(metrics.bodyHeight <= size.height + 1, JSON.stringify(metrics));
         assert.equal(metrics.tabs.length, 5);
         for (const rect of metrics.tabs) { assert.ok(rect.width >= 44 && rect.height >= 44, JSON.stringify(rect)); assert.ok(rect.x >= -1 && rect.x + rect.width <= size.width + 1 && rect.y + rect.height <= size.height + 1, JSON.stringify(rect)); }
         await p.screenshot({ path: join(output, `${size.width}-${size.height}-${size.fontScale ?? 1}-tab-${i++}.png`) });
+        if (name === '내정보') {
+          const meLink = p.getByRole('link', { name: '문의처 campo@gmail.com' });
+          await meLink.scrollIntoViewIfNeeded();
+          const row = await meLink.boundingBox();
+          const caption = await exactText(p, 'campo@gmail.com').boundingBox();
+          assert.ok(row && caption && row.height >= 44 && row.x <= caption.x && caption.x + caption.width <= row.x + row.width);
+          const disclosure = button(p, '주요 사용 패키지 라이선스 전문 보기');
+          await disclosure.scrollIntoViewIfNeeded();
+          const bounds = await disclosure.boundingBox();
+          assert.ok(bounds && bounds.y + bounds.height <= metrics.tabs[0].y);
+        }
       }
     }, size);
   }
