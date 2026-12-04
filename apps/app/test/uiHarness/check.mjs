@@ -107,8 +107,12 @@ async function scenario(name, run, viewport = { width: 390, height: 844 }, sourc
       const rows = baseMapWithoutIndoors ? DEMO_CAMPUS.files.map((file) => file.path === 'campus.json'
         ? { ...file, text: JSON.stringify({ ...JSON.parse(file.text), id: 'hanyang-seoul' }) }
         : file)
-        : source === 'festival-position' && table === 'festival_stalls'
+        : ['festival-position', 'cross-tab'].includes(source) && table === 'festival_stalls'
         ? LIVE_ROWS[table].map((row) => ({ ...row, node_id: 'n_out_55bcp5', map_number: 7, area_label: '검사 구역' }))
+        : source === 'cross-tab' && table === 'school_events'
+        ? LIVE_ROWS[table].map((row) => ({ ...row, node_id: 'n_out_55bcp5' }))
+        : source === 'cross-tab' && table === 'essay_sessions'
+        ? LIVE_ROWS[table].map((row) => ({ ...row, destination_node_id: 'n_out_55bcp5' }))
         : source === 'event-links' && table === 'school_events'
         ? [{ ...LIVE_ROWS.school_events[0], link_url: 'https://example.test/official-event', node_id: 'n_out_55bcp5' },
            { ...LIVE_ROWS.school_events[0], id: 'other-event', title: '다른 검사 행사', link_url: 'http://example.test/unsafe-event', node_id: 'n_out_okpk39' }]
@@ -482,6 +486,85 @@ try {
     await handoffSearch(p, '가상 시험관 가상 301호', '고사장 길찾기');
     await absent(exactText(p, '검사 축제 오버레이 활성'));
   });
+  await scenario('cross-tab directions use stored mode, scoped estimates and the current return origin', async (p) => {
+    const route = text(p, '검사 경로 좌표');
+    const festivalOverlay = text(p, '검사 축제 오버레이 활성');
+    const setStart = async () => {
+      await button(p, '출발: 검색해서 선택해 주세요').click();
+      await searchBox(p).fill('제1공학관 출입구');
+      await searchSheet(p).getByRole('button', { name: /^제1공학관 출입구, .*북쪽 위치/ }).first().click();
+      await route.waitFor();
+    };
+    const openMap = async (action, scope, mode) => {
+      await button(p, action).click();
+      await selected(p, '지도·길찾기');
+      if (scope === 'festival') await festivalOverlay.waitFor();
+      else await absent(festivalOverlay);
+      await onlyMode(p, mode);
+    };
+
+    await tab(p, '내정보').click();
+    await radio(p, '계단 회피').click();
+    await tab(p, '축제').click();
+    await p.getByRole('heading', { name: '축제', exact: true }).waitFor();
+    await button(p, '부스').filter({ visible: true }).click();
+    const boothQuery = p.getByRole('textbox', { name: '축제 부스 검색' });
+    await boothQuery.fill('검사 서버 부스');
+    await button(p, '부스 상세 보기').click();
+    await button(p, '즐겨찾기 추가').click();
+    await openMap('여기까지 길찾기', 'festival', '계단 없는 길');
+    await setStart();
+
+    // The two mock content rows point to the same node ID, but their maps are different.
+    await tab(p, '논술').click();
+    await button(p, '고사장 상세 보기').click();
+    const depart = p.getByRole('checkbox', { name: /출발하기/ });
+    await absent(depart);
+    await tab(p, '축제').click();
+    await openMap('여기까지 길찾기', 'festival', '계단 없는 길');
+    await route.waitFor();
+    await button(p, '출발·도착 수정').click();
+    await button(p, '길찾기 닫기').click();
+    await button(p, '← 축제 화면으로').click();
+    await button(p, '← 부스 목록으로').click();
+    assert.equal(await boothQuery.inputValue(), '검사 서버 부스');
+
+    await button(p, '부스 상세 보기').click();
+    await openMap('여기까지 길찾기', 'festival', '계단 없는 길');
+    await setStart();
+    await tab(p, '학교행사').click();
+    const eventQuery = p.getByRole('textbox', { name: '학교행사 검색' });
+    await eventQuery.fill('검사 주최');
+    await button(p, '행사 상세 보기').click();
+    await button(p, '즐겨찾기 추가').click();
+    await openMap('여기까지 길찾기', 'base', '계단 없는 길');
+    await absent(route);
+    await button(p, '길찾기 닫기').click();
+    await button(p, '← 학교행사 화면으로').click();
+    await button(p, '← 행사 목록으로').click();
+    assert.equal(await eventQuery.inputValue(), '검사 주최');
+
+    await tab(p, '논술').click();
+    await openMap('고사장 길찾기', 'base', '계단 없는 길');
+    await setStart();
+    await button(p, '가장 빠른 길').click();
+    await tab(p, '논술').click();
+    await depart.waitFor();
+    await tab(p, '내정보').click();
+    await checked(radio(p, '계단 회피'), true);
+    for (const [category, scope] of [['행사', 'base'], ['부스', 'festival']]) {
+      await button(p, category).filter({ visible: true }).click();
+      await openMap('여기까지 길찾기', scope, '계단 없는 길');
+      if (await route.count()) await button(p, '출발·도착 수정').click();
+      await button(p, '길찾기 닫기').click();
+      await button(p, '← 내정보 화면으로').click();
+      await isSelected(button(p, category));
+    }
+    await tab(p, '지도·길찾기').click();
+    await absent(button(p, '← 내정보 화면으로'));
+    assert.equal(await back(p), false);
+  }, undefined, 'cross-tab');
+
   await scenario('event category and search, detail, route and favorite handoff', async (p) => {
     await p.clock.setFixedTime(new Date('2026-11-26T12:00:00+09:00'));
     await tab(p, '학교행사').click(); await text(p, '가상 행사 운영 안내').waitFor(); await button(p, '다가오는 행사').click(); await button(p, '강연').click();
