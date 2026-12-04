@@ -99,7 +99,7 @@ export const CAMPUS_SKETCH_STYLE: StyleSpecification = {
       source: SOURCE,
       'source-layer': 'building',
       minzoom: 14,
-      paint: { 'fill-color': '#EAECE8', 'fill-outline-color': '#D3D7D0' },
+      paint: { 'fill-color': '#E3E8ED', 'fill-outline-color': '#C1CAD3' },
     },
     {
       id: 'building-outline',
@@ -107,7 +107,7 @@ export const CAMPUS_SKETCH_STYLE: StyleSpecification = {
       source: SOURCE,
       'source-layer': 'building',
       minzoom: 14,
-      paint: { 'line-color': '#D3D7D0', 'line-width': 0.6 },
+      paint: { 'line-color': '#C1CAD3', 'line-width': 0.8 },
     },
     {
       id: 'road-name',

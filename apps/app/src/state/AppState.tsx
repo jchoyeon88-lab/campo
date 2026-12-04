@@ -1,4 +1,5 @@
-import { createContext, useCallback, useContext, useMemo, useState, useSyncExternalStore, type Dispatch, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, useSyncExternalStore, type Dispatch, type ReactNode } from 'react';
+import type { FavoritesStorage } from './favoritesStorage.ts';
 import { appReducer, INITIAL_STATE, type Action, type AppState, type Tab } from './model.ts';
 /**
  * App state lives in a tiny external store (same reducer). Components subscribe to what they read: `useAppSelector`
@@ -34,8 +35,40 @@ interface StateContext extends Omit<Actions, 'store'> {
   state: AppState;
 }
 const Context = createContext<Actions | null>(null);
-export function AppStateProvider({ children, initialState = INITIAL_STATE }: { children: ReactNode; initialState?: AppState }) {
+export function AppStateProvider({ children, initialState = INITIAL_STATE, favoritesStorage }: { children: ReactNode; initialState?: AppState; favoritesStorage?: FavoritesStorage }) {
   const [store] = useState(() => createStore(initialState));
+  useEffect(() => {
+    if (!favoritesStorage) return;
+    let active = true;
+    let stop: (() => void) | undefined;
+    const initial = store.get().favorites;
+    void favoritesStorage.read().then((saved) => {
+      if (!active) return;
+      const current = store.get().favorites;
+      const currentKeys = new Set(current.map((item) => item.key));
+      const removed = new Set(initial.filter((item) => !currentKeys.has(item.key)).map((item) => item.key));
+      const merged = new Map(saved.filter((item) => !removed.has(item.key)).map((item) => [item.key, item]));
+      for (const item of current) merged.set(item.key, item);
+      let last = [...merged.values()];
+      let pending = Promise.resolve();
+      const persist = (items: AppState['favorites']) => {
+        pending = pending.then(() => favoritesStorage.write(items)).catch(() => {
+          if (__DEV__) console.warn('즐겨찾기를 기기에 저장하지 못했습니다.');
+        });
+      };
+      store.dispatch({ type: 'restoreFavorites', favorites: last });
+      if (current !== initial) persist(last);
+      stop = store.subscribe(() => {
+        const next = store.get().favorites;
+        if (next === last) return;
+        last = next;
+        persist(next);
+      });
+    }).catch(() => {
+      if (__DEV__) console.warn('기기에 저장된 즐겨찾기를 읽지 못했습니다.');
+    });
+    return () => { active = false; stop?.(); };
+  }, [favoritesStorage, store]);
   const [backHandlers] = useState(() => new Map<Tab, () => void>());
   const registerBack = useCallback((callback: () => void) => {
     const tab = store.get().tab;

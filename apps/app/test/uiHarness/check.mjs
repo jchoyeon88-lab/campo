@@ -208,7 +208,7 @@ try {
     await p.getByRole('textbox', { name: '시험·고사장 검색' }).fill('오후   402');
     assert.equal(await button(p, '고사장 상세 보기').count(), 1);
     await button(p, '고사장 상세 보기').click();
-    await text(p, '실제 일정·배정 고사장').waitFor();
+    await text(p, '실제 일정·고사장·준비물은 학교 공식 공지를 확인해 주세요.').waitFor();
     const check = p.getByRole('checkbox').first(); await check.click(); assert.equal(await check.getAttribute('aria-checked'), 'true');
     await button(p, '즐겨찾기 추가').click(); await handoffSearch(p, '가상 시험관 가상 402호');
     await tab(p, '내정보').click(); await button(p, '기타').click();
@@ -229,10 +229,11 @@ try {
     await tab(p, '내정보').click(); await button(p, '부스').click(); await text(p, '자취:ON').waitFor();
   });
   await scenario('event category and search, detail, route and favorite handoff', async (p) => {
+    await p.clock.setFixedTime(new Date('2026-11-26T12:00:00+09:00'));
     await tab(p, '학교행사').click(); await text(p, '고정 · 가상 행사 운영 안내').waitFor(); await button(p, '다가오는 행사').click(); await button(p, '강연').click();
     await p.getByRole('textbox', { name: '학교행사 검색' }).fill('가상 학술팀');
     assert.equal(await button(p, '행사 상세 보기').count(), 1); await button(p, '행사 상세 보기').click();
-    await text(p, '주최: 가상 학술팀').waitFor(); assert.equal(await button(p, '원문 링크 미제공 · 시연용 정보').isDisabled(), true); await button(p, '즐겨찾기 추가').click(); await handoffSearch(p, '가상 강연관 201호');
+    await exactText(p, '가상 학술팀').waitFor(); assert.equal(await button(p, '원문 링크 없음').isDisabled(), true); await button(p, '즐겨찾기 추가').click(); await handoffSearch(p, '가상 강연관 201호');
     await tab(p, '내정보').click(); await button(p, '행사').click(); await handoffSearch(p, '가상 강연관 201호');
   });
   await scenario('empty filter recovery, pinned notices and app information links', async (p) => {
@@ -256,8 +257,10 @@ try {
     await button(p, '현재 위치를 출발지로').click(); await text(p, '위치 권한이 없어도 출발지와 목적지를 직접 선택').waitFor();
     assert.equal(await searchSheet(p).count(), 0);
     await button(p, '길찾기 닫기').click();
-    // No floating building switch any more: the sheet itself says there is no indoor data.
-    assert.equal(await toggle(p).count(), 0); await text(p, '등록된 실내 건물·층 데이터가 없습니다').waitFor();
+    // The latest bundled campus has mapped buildings. They are entered through the sheet, or by tapping the map.
+    assert.equal(await toggle(p).count(), 0);
+    await button(p, '건물 목록').click();
+    await button(p, /^제1공학관, /).waitFor();
   });
   await scenario('granted GPS centres the map and can become the start', async (p) => {
     await p.evaluate(() => { window.__campoGps = { lat: 37.5572, lng: 127.045 }; });
@@ -285,6 +288,62 @@ try {
     await p.evaluate(() => window.__campoBack()); await text(p, '가장 가까운 화장실').waitFor();
     await button(p, '길찾기').click(); await button(p, '출발: 검색해서 선택해 주세요').waitFor();
   });
+  await scenario('saved places survive reload and work as either route field', async (p) => {
+    await button(p, '장소 검색 열기').click();
+    await searchBox(p).fill('제1공학관 출입구');
+    const candidates = searchSheet(p).getByRole('button', { name: /^제1공학관 출입구, .*같은 층의/ });
+    assert.equal(await candidates.count(), 2);
+    const north = candidates.filter({ hasText: '북쪽 위치' });
+    await north.click();
+    await button(p, '장소 즐겨찾기').click();
+    await isSelected(button(p, '장소 즐겨찾기 해제'));
+    await text(p, '즐겨찾기에 저장했습니다.').waitFor();
+    await p.waitForFunction(() => Boolean(localStorage.getItem('fixture://campo-favorites-v1-1.json')));
+    await p.reload();
+    await tab(p, '내정보').click(); await button(p, '장소').click();
+    await exactText(p, '제1공학관 출입구').waitFor();
+    await text(p, '같은 층의 북쪽 위치').waitFor();
+    await tab(p, '지도·길찾기').click(); await button(p, '길찾기').click();
+    await button(p, '출발: 검색해서 선택해 주세요').click();
+    await text(p, '즐겨찾기 장소').waitFor();
+    const saved = () => searchSheet(p).getByRole('button', { name: /^제1공학관 출입구, .*북쪽 위치.*즐겨찾기에 저장됨/ });
+    assert.equal(await saved().count(), 1);
+    await saved().click();
+    await button(p, '출발: 제1공학관 출입구').waitFor();
+    await absent(searchSheet(p));
+    await button(p, '도착: 검색해서 선택해 주세요').click();
+    await saved().click();
+    await text(p, '출발지와 목적지가 같습니다.').waitFor();
+    await tab(p, '내정보').click(); await button(p, '즐겨찾기에서 삭제').click();
+    await text(p, '아직 담은 항목이 없습니다.').waitFor();
+    await p.waitForFunction(() => {
+      const data = localStorage.getItem('fixture://campo-favorites-v1-0.json');
+      return data && JSON.parse(data).items.length === 0;
+    });
+    await p.reload();
+    await tab(p, '내정보').click();
+    await text(p, '아직 담은 항목이 없습니다.').waitFor();
+  }, { width: 393, height: 850 });
+  await scenario('route sheet header, scroll area and footer stay separate', async (p) => {
+    await useDemo(p, '실내·계단·엘리베이터 시험', '정문 → 가상 408호 선택');
+    await button(p, '길찾기').click();
+    await text(p, '검사 경로 좌표').waitFor();
+    const expand = button(p, '시트 크게 펼치기');
+    await expand.click();
+    const collapse = button(p, '시트 접기');
+    const header = await collapse.boundingBox();
+    const footer = await button(p, '위치 안내 시작').boundingBox();
+    assert.ok(header && footer && header.y + header.height <= footer.y);
+    await text(p, '단계별 안내').scrollIntoViewIfNeeded();
+    assert.equal((await collapse.boundingBox()).y, header.y);
+    assert.equal((await button(p, '위치 안내 시작').boundingBox()).y, footer.y);
+    await collapse.click();
+    await button(p, '시트 펼치기').waitFor();
+    await p.getByText(/^\d+분 · \d+m$/).waitFor();
+    await absent(button(p, '위치 안내 시작'));
+    await button(p, '시트 펼치기').click();
+    await button(p, '위치 안내 시작').waitFor();
+  }, { width: 360, height: 760 });
   await scenario('selection back, half-screen search, building switch and floor picker', async (p) => {
     await openDev(p); await button(p, '실내·계단·엘리베이터 시험').click();
     // 1. A place picked from a search with words: ← drops it and reopens that search; ← again (hardware) → plain map.
@@ -354,7 +413,8 @@ try {
     assert.equal(await toggle(p).count(), 0);
     await button(p, '휠체어').click(); assert.equal(await button(p, '휠체어').getAttribute('aria-selected'), 'true'); await text(p, '검사 경로 좌표').waitFor();
     await tab(p, '논술').click(); await button(p, '고사장 상세 보기').first().click(); await handoffSearch(p, '가상 시험관 가상 301호');
-    await text(p, '실제 캠퍼스 길 데이터가 아직 없습니다').waitFor();
+    await text(p, '한양대학교 서울캠퍼스').waitFor();
+    await absent(text(p, '개발용 가상 경로입니다.'));
   });
   await scenario('intercepted public server rows appear in existing tabs and photos reach the map', async (p) => {
     await text(p, '서버 공개 사진 1장을 읽었습니다').waitFor();
@@ -408,7 +468,7 @@ try {
     await searchSheet(p).getByRole('button', { name: /가상 시험 지점 3/ }).click();
     await button(p, /^출발:/).click(); await button(p, '지도에서 출발 선택').click();
     await button(p, '검사: 지도를 캠퍼스 밖으로 움직이기').click(); await button(p, '이 위치로 설정').click();
-    await text(p, '걷는 길이 없는 위치입니다').waitFor();
+    await text(p, '선택한 위치 근처에 연결할 보행로가 없습니다.').waitFor();
     assert.equal(await text(p, '검사 경로 좌표').count(), 0);
   });
   /* ---------- 1. Half-screen search: a building moves the camera; closing keeps it there ---------- */
@@ -925,7 +985,7 @@ try {
     assert.equal(await sheet.locator('img').count(), 0);
     await button(p, '닫기').click(); await text(p, '시트 닫힘').waitFor();
   });
-  for (const size of [{ width: 320, height: 568 }, { width: 390, height: 844 }, { width: 430, height: 932 }, { width: 1024, height: 1366 }, { width: 320, height: 568, fontScale: 1.6 }]) {
+  for (const size of [{ width: 320, height: 568 }, { width: 360, height: 760 }, { width: 393, height: 850 }, { width: 412, height: 900 }, { width: 1024, height: 1366 }, { width: 320, height: 568, fontScale: 1.6 }]) {
     await scenario(`layout ${size.width}x${size.height} font ${size.fontScale ?? 1}`, async (p) => {
       if (size.fontScale) await p.evaluate((scale) => { window.__campoFontScale = scale; window.dispatchEvent(new Event('resize')); }, size.fontScale);
       let i = 0;
