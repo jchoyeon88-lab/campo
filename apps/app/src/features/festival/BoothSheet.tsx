@@ -5,7 +5,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import type { ContentData } from '../content/types.ts';
 import { theme as t } from '../../ui/theme.ts';
-import { boothInfoForDay, boothSheetModel, localDateKey } from './boothInfo.ts';
+import { boothInfoForDay, boothSheetModel, boothSheetTitles, localDateKey } from './boothInfo.ts';
 
 export interface BoothSheetProps {
   boothId: string;
@@ -28,15 +28,15 @@ export function BoothSheet({ boothId, name, location, color, content, maxWidth, 
   useEffect(() => { setDayId(model.defaultDayId); setOpen(false); }, [boothId, model.defaultDayId]);
   const info = model.festival && dayId ? boothInfoForDay(content?.boothEntries ?? [], model.festival.id, boothId, dayId, model.chips) : null;
   const expanded = open && info?.hasDetail === true;
-  const title = info?.closed ? '이날은 운영하지 않습니다' : info?.title ?? name;
+  const { title, sub } = boothSheetTitles(info, name);
 
   return <View style={[s.card, { maxWidth }, expanded && { maxHeight }]} accessibilityLabel="축제 부스">
     <View style={s.header}>
       <View style={[s.bar, { backgroundColor: color ?? '#0EA5E9' }]} />
       <View style={s.text} accessibilityLiveRegion="polite">
         <Text accessibilityRole="header" numberOfLines={2} style={s.title}>{title}</Text>
-        {/* 날짜 제목이 부스 이름과 다를 때(또는 쉬는 날)만 부스 이름을 아래에 한 번 더 적는다. */}
-        {((info?.title && info.title !== name) || info?.closed) && <Text numberOfLines={2} style={s.sub}>{name}</Text>}
+        {/* 날짜 제목이 부스 이름과 다를 때(또는 쉬는 날)만 부스 이름을 아래에 한 번 더 적는다. 「번호. 」는 떼고 보인다. */}
+        {sub && <Text numberOfLines={2} style={s.sub}>{sub}</Text>}
       </View>
       {info?.hasDetail && <Pressable accessibilityRole="button" accessibilityLabel={expanded ? '상세 접기' : '상세 펼치기'} accessibilityState={{ expanded }} hitSlop={8} onPress={() => setOpen((v) => !v)} style={({ pressed }) => [s.arrow, pressed && { opacity: 0.6 }]}>
         <Text style={s.arrowText}>{expanded ? '▴' : '▾'}</Text>

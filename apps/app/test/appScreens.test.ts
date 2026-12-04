@@ -131,8 +131,16 @@ describe('A screen rendering with mocked native views (not device tests)', () =>
     for (const act of ['15:10', '20:00', '한울림', '블라인드 소개팅', '루터스', 'fromis_9', 'HIGHLIGHT', '일부 일정이 변동될 수 있습니다']) expect(timetable).toContain(act);
     const flows = view('입장·동선');
     for (const label of ['한양존', '프렌즈존', 'GATE A 길찾기', 'GATE C 길찾기', '주황 선', '보라 선', '비상구', '대기 동선 지도에서 보기']) expect(flows).toContain(label);
+    // 예시(mock) 부스는 축제 지도에 위치가 없어 목록·개수·구역 칩에 나오지 않는다(스폰서·공지 전 부스 안내는 그대로).
     const booths = view('부스 찾기');
-    for (const label of ['주점', '부스', '공연', '편의', '한마당', '국제관 옆', '지구 멸망까지 3분', '시끄러운 밤', '탕화쿵푸', '사천훠궈마라탕', '용기한걸음메아리', '부스 상세 보기']) expect(booths).toContain(label);
+    for (const label of ['주점', '부스', '공연', '편의', '0곳', '이 날짜에 지도 위치가 등록된 부스가 아직 없습니다', '탕화쿵푸', '사천훠궈마라탕', '용기한걸음메아리']) expect(booths).toContain(label);
+    for (const gone of ['지구 멸망까지 3분', '시끄러운 밤', '부스 상세 보기', '지도 위치 미등록', '부스 구역']) expect(booths).not.toContain(gone);
+    // 축제 지도 그래프에 있는 지점(게이트 지점)을 일부 부스에 붙이면 그 부스만 목록에 나오고, 구역 칩은 「이름 (개수)」다.
+    const NODES: Record<string, string> = { 'orum-pub-10': 'n_out_okpk39', 'orum-pub-11': 'n_out_j0ij6x', 'orum-wristband-2': 'n_out_es2qym' };
+    const placed = { ...DEMO_CONTENT, stalls: DEMO_CONTENT.stalls.map((row) => ({ ...row, nodeId: NODES[row.id] ?? row.nodeId })) };
+    const mapped = render(createElement(FestivalScreen, { data: placed, initialView: '부스 찾기', initialDayId: 'orum-day-2' }));
+    for (const label of ['HVC 주점', '시끄러운 밤', '팔찌 부스', '3곳', '전체 (3)', '한마당 (2)', '국제관 옆 (1)', '부스 상세 보기']) expect(mapped).toContain(label);
+    for (const gone of ['지구 멸망까지 3분', '굿즈 부스', 'TIME', '지도 위치 미등록']) expect(mapped).not.toContain(gone);
     const services = view('이용 안내');
     for (const label of ['팔찌 수령', '국제관 옆 팔찌 부스(2곳)', '10:00 ~ 20:00', '축구 유니폼', '38,000원', '3XL', '반입 금지 물품', '셀카봉', '가연성·폭발성 물질', '분실물·미수령 안내']) expect(services).toContain(label);
     // Sections with no published notice say so instead of inventing rules.

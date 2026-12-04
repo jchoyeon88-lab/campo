@@ -17,9 +17,10 @@ import { useFestivalCampus } from '../../hooks/useFestivalCampus.ts';
 import { BoothMap } from './BoothMap.tsx';
 import { flowDestination, gateDestination, guideFlowDestination, type StallFlow } from './flow.ts';
 import {
-  dayLabel, festivalClock, festivalGuide, festivalHours, flowKindLabel, groupRows, inArea, noticesForDay, shortDate, stallAreas, stallNumber, stallPerks,
-  timetableSlots, won, zonesForDay, type NormalizedGuide,
+  areaChipLabel, dayLabel, festivalClock, festivalGuide, festivalHours, flowKindLabel, groupRows, inArea, noticesForDay, shortDate, stallAreas,
+  stallHasPosition, stallNumber, stallPerks, timetableSlots, won, zonesForDay, type NormalizedGuide,
 } from './guide.ts';
+import { boothDisplayName } from './boothName.ts';
 
 const FLOW_LABEL: Record<StallFlow, string> = { enter: '입장 동선', queue: '대기 동선', exit: '퇴장 동선' };
 const VIEWS = ['타임테이블', '입장·동선', '부스 찾기', '이용 안내'] as const;
@@ -47,14 +48,17 @@ export function FestivalScreen({ data, active = true, sourceMode = 'demo', sourc
   const [query, setQuery] = useState('');
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const currentDay = days.find((d) => d.id === dayId) ?? days[0];
-  const areas = stallAreas(data, currentDay?.id);
+  // 부스 목록·개수·구역 칩은 축제 지도에 실제 위치가 있는 부스만 센다(위치 미등록 부스는 보이지 않는다).
+  const nodes = campus.graph?.nodes ?? null;
+  const hasPosition = useCallback((stall: FestivalStall) => stallHasPosition(stall, nodes), [nodes]);
+  const areas = stallAreas(data, currentDay?.id, hasPosition);
   const currentArea = areas.includes(area) ? area : '전체';
-  const stalls = useMemo(() => selectStalls(data, currentDay?.id, category, query).filter((row) => inArea(row, currentArea)),
-    [data, currentDay?.id, category, query, currentArea]);
+  const stalls = useMemo(() => selectStalls(data, currentDay?.id, category, query).filter((row) => inArea(row, currentArea) && hasPosition(row)),
+    [data, currentDay?.id, category, query, currentArea, hasPosition]);
   const dayStalls = data.stalls.filter((row) => row.dayId === currentDay?.id);
+  const mappedDayStalls = dayStalls.filter(hasPosition);
   const performances = data.performances.filter((row) => row.dayId === currentDay?.id);
   const selected = dayStalls.find((row) => row.id === selectedId);
-  const hasPosition = (stall: FestivalStall) => Boolean(stall.nodeId && campus.graph?.nodes.has(stall.nodeId));
   const closeDetail = useCallback(() => setSelectedId(null), []);
   useScreenBack(active && !!selected, closeDetail);
   useEffect(() => {
@@ -66,7 +70,7 @@ export function FestivalScreen({ data, active = true, sourceMode = 'demo', sourc
   const pickDay = (id: string) => {
     setDayId(id);
     setSelectedId(null);
-    if (!stallAreas(data, id).includes(area)) setArea('전체');
+    if (!stallAreas(data, id, hasPosition).includes(area)) setArea('전체');
   };
   const clearFilters = () => { setCategory('전체'); setArea('전체'); setQuery(''); };
 
@@ -84,7 +88,7 @@ export function FestivalScreen({ data, active = true, sourceMode = 'demo', sourc
         </View>
         <HeroStats>
           <HeroStat wrap value={firstShow ? festivalClock(firstShow) : '공지 전'} label="메인 무대 시작" />
-          <HeroStat wrap value={`${dayStalls.length}곳`} label="부스·주점·편의" />
+          <HeroStat wrap value={`${mappedDayStalls.length}곳`} label="부스·주점·편의" />
         </HeroStats>
         <HeroStat wrap value={hours ?? '공지 전'} label={dayHours ? '운영 시간' : guide.wristband?.hours ? '팔찌 수령 운영 시간' : '운영 시간'} />
       </Hero>
@@ -105,16 +109,17 @@ export function FestivalScreen({ data, active = true, sourceMode = 'demo', sourc
       {view === '부스 찾기' && <>
         <Body strong>분류</Body>
         <FestivalChoices label="부스 분류" values={CATEGORIES} value={category} onChange={setCategory} />
-        {areas.length > 0 && <><Body strong>구역</Body><FestivalChoices label="부스 구역" values={['전체', ...areas]} value={currentArea} onChange={setArea} /></>}
+        {areas.length > 0 && <><Body strong>구역</Body><FestivalChoices label="부스 구역" values={['전체', ...areas]} value={currentArea} onChange={setArea}
+          labels={Object.fromEntries(['전체', ...areas].map((item) => [item, areaChipLabel(mappedDayStalls, item)]))} /></>}
         <SearchField label="축제 부스 검색" placeholder="부스·주점 이름, 구역 검색" value={query} onChangeText={setQuery} />
         {query.length > 0 && <Button compact tone="ghost" title="검색어 지우기" onPress={() => setQuery('')} />}
         <SectionHeader title={currentArea === '전체' ? '배치도와 목록' : `${currentArea} 배치`} caption="위치가 등록된 부스를 지도에 표시합니다." trailing={<Badge label={`${stalls.length}곳`} tone="navy" />} />
-        <BoothMap showLayout={stalls.length > 0 && category === '전체' && currentArea === '전체' && !query.trim()} stalls={stalls} onSelect={(row) => setSelectedId(row.id)} />
+        <BoothMap showLayout={category === '전체' && currentArea === '전체' && !query.trim()} stalls={stalls} onSelect={(row) => setSelectedId(row.id)} />
         {stalls.length === 0 && <>
-          <Empty message="조건에 맞는 부스가 없습니다. 날짜·분류·구역·검색어를 바꿔 주세요." />
+          <Empty message={mappedDayStalls.length === 0 ? '이 날짜에 지도 위치가 등록된 부스가 아직 없습니다.' : '조건에 맞는 부스가 없습니다. 날짜·분류·구역·검색어를 바꿔 주세요.'} />
           {(category !== '전체' || currentArea !== '전체' || query.length > 0) && <Button secondary title="검색 및 필터 초기화" onPress={clearFilters} />}
         </>}
-        {stalls.map((row) => <StallRow key={row.id} stall={row} hasPosition={hasPosition(row)} onOpen={() => setSelectedId(row.id)} />)}
+        {stalls.map((row) => <StallRow key={row.id} stall={row} onOpen={() => setSelectedId(row.id)} />)}
         {(category === '전체' || category === '부스') && guide.sponsors.length > 0 && <>
           <SectionHeader title="스폰서·샘플링" caption="참여 조건을 확인해 주세요." />
           {guide.sponsors.map((sponsor) => <Card raised={false} key={sponsor.id}>
@@ -226,18 +231,18 @@ function FlowCard({ flow, onPress }: { flow: FestivalFlowGuide; onPress: () => v
   </Card>;
 }
 
-function StallRow({ stall, hasPosition, onOpen }: { stall: FestivalStall; hasPosition: boolean; onOpen: () => void }) {
+/** A booth with a position on the festival map (unmapped booths are not listed). */
+function StallRow({ stall, onOpen }: { stall: FestivalStall; onOpen: () => void }) {
   const number = stallNumber(stall);
   const hours = festivalHours(stall.opensAt, stall.closesAt);
   return <Card style={st.stallCard}>
     <View style={st.stallHead}>
       <View style={[st.number, { backgroundColor: t.tone[CATEGORY_TONE[stall.category]].bg }]}><Text style={[st.numberText, { color: t.tone[CATEGORY_TONE[stall.category]].fg }]}>{number ?? '·'}</Text></View>
       <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
-        <Text style={st.cardTitle}>{stall.name}</Text>
+        <Text style={st.cardTitle}>{boothDisplayName(stall.name)}</Text>
         <View style={st.wrap}><Badge label={stall.category} tone={CATEGORY_TONE[stall.category]} />{stall.kind && stall.kind !== stall.category && <Badge label={stall.kind} tone="neutral" />}</View>
         {stall.areaLabel && <Caption>{stall.areaLabel}</Caption>}
         {hours && <Caption>{hours}</Caption>}
-        {!hasPosition && <Caption>지도 위치 미등록</Caption>}
       </View>
     </View>
     {stall.description && <Text style={st.stallDescription}>{stall.description}</Text>}
@@ -253,7 +258,7 @@ function StallDetail({ stall, demo, hasPosition, fromServices, notice, onBack, o
   return <>
     <Button tone="ghost" title={fromServices ? '← 이용 안내로' : '← 부스 목록으로'} onPress={onBack} />
     {notice}
-    <Hero eyebrow={number ? `${stall.category} ${number}번` : stall.category} title={stall.name} subtitle={stall.kind !== stall.category ? stall.kind ?? null : null}>
+    <Hero eyebrow={number ? `${stall.category} ${number}번` : stall.category} title={boothDisplayName(stall.name)} subtitle={stall.kind !== stall.category ? stall.kind ?? null : null}>
       <HeroStat wrap value={festivalHours(stall.opensAt, stall.closesAt) ?? '공지 전'} label="운영 시간" />
       <HeroStat wrap value={stall.areaLabel ?? stall.buildingCode ?? '위치 공지 전'} label="구역" />
     </Hero>
