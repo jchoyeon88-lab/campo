@@ -10,6 +10,7 @@ export function MapCanvas(p: MapProps) {
   useEffect(() => { p.onCenter?.({ lat: p.center.lat, lng: p.center.lng }); }, []);
   return <View style={{ flex: 1, minHeight: 0, backgroundColor: '#E8EEE9', overflow: 'auto', paddingTop: 150, paddingLeft: 12, paddingRight: 76, paddingBottom: 40, gap: 8 }}>
     <Body>검사용 지도 대체 화면 · 실제 지도·타일은 미검증입니다.</Body><Body>{p.label}</Body>
+    {p.festival && <Body>검사 축제 오버레이 활성</Body>}
     {p.focus && <Body>{`검사 카메라 이동 ${p.focus.key}회`}</Body>}
     {p.focus && <Body>{`검사 카메라 위치 ${p.focus.lat.toFixed(5)},${p.focus.lng.toFixed(5)}${p.focus.zoom ? ` 배율 ${p.focus.zoom}` : ''}`}</Body>}
     {p.selected && <Body>{`검사 선택 장소: ${p.selected.name}`}</Body>}

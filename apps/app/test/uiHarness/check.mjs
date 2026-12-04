@@ -228,6 +228,29 @@ try {
     }
     await tab(p, '내정보').click(); await button(p, '부스').click(); await text(p, '자취:ON').waitFor();
   });
+  await scenario('festival and ordinary directions switch campus scope', async (p) => {
+    await tab(p, '축제').click();
+    await button(p, '입장·동선').click();
+    await button(p, 'GATE A 길찾기').click();
+    await text(p, '검사 축제 오버레이 활성').waitFor();
+    await text(p, '목적지가 선택됐습니다').waitFor();
+
+    await tab(p, '학교행사').click();
+    await p.getByRole('textbox', { name: '학교행사 검색' }).fill('가상 학술팀');
+    await button(p, '행사 상세 보기').click();
+    await handoffSearch(p, '가상 강연관 201호');
+    await text(p, '예시 장소는 실제 위치가 아닐 수 있습니다').waitFor();
+    await absent(exactText(p, '검사 축제 오버레이 활성'));
+    await absent(text(p, '검사 경로 좌표'));
+
+    await tab(p, '축제').click();
+    await button(p, 'GATE A 길찾기').click();
+    await text(p, '검사 축제 오버레이 활성').waitFor();
+    await tab(p, '논술').click();
+    await button(p, '고사장 상세 보기').first().click();
+    await handoffSearch(p, '가상 시험관 가상 301호');
+    await absent(exactText(p, '검사 축제 오버레이 활성'));
+  });
   await scenario('event category and search, detail, route and favorite handoff', async (p) => {
     await p.clock.setFixedTime(new Date('2026-11-26T12:00:00+09:00'));
     await tab(p, '학교행사').click(); await text(p, '고정 · 가상 행사 운영 안내').waitFor(); await button(p, '다가오는 행사').click(); await button(p, '강연').click();

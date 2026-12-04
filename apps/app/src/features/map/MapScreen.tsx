@@ -227,7 +227,7 @@ export function MapScreen({ active = true, photoCatalog = EMPTY_PHOTO_CATALOG, p
   // 게이트를 눌렀거나 고른 장소가 게이트·대기열 지점이면 선택 핀(남색 원)을 그리지 않는다: 게이트 원·이름표와 겹쳐 검은 점처럼 보인다.
   const hideSelectedPin = useMemo(() => hidesSelectedPin(festivalLive ? overlayDrawn : null, gateFocus, selected?.id), [festivalLive, overlayDrawn, gateFocus, selected?.id]);
   // 지도 검색 분리: 축제 시즌 스위치가 꺼져 있으면 게이트·대기열 시작 지점은 검색되지 않는다.
-  const searchExclusions = useMemo(() => festivalSearchExclusions(overlayDrawn), [overlayDrawn]);
+  const searchExclusions = useMemo(() => festivalSearchExclusions(festivalLive ? overlayDrawn : null), [festivalLive, overlayDrawn]);
   const festivalStatus = festivalLive ? overlayNotice(overlayState) : null;
   const gateCard: FestivalGateView | null = festivalLive && gateFocus !== null ? festivalFrame?.gates.find((gate) => gate.id === gateFocus) ?? null : null;
   const matches = useMemo(() => searchPlaces(data.places, data.buildings, query, { excludeIds: searchExclusions }), [data.places, data.buildings, query, searchExclusions]);
@@ -307,15 +307,18 @@ export function MapScreen({ active = true, photoCatalog = EMPTY_PHOTO_CATALOG, p
     setFloorPicker(null); setBuildingList(false); setSearchBuilding(null);
     setView('plan');
     const target = intent.destination;
-    // 축제 탭에서 시작한 부스·게이트·동선은 축제 전용 지도(hanyang-seoul-festival)의 지점이다.
-    // 다른 탭(논술·학교행사·지도)의 목적지는 그대로 일반 지도(hanyang-seoul)에서 찾는다.
-    const scope = campusScopeOf(target);
-    // 축제 탭에서 온 길찾기는 `축제` 토글을 켠다(축제 지도·오버레이로 바로 보인다). 다른 탭의 목적지는 토글을 그대로 둔다.
-    if (scope === 'festival') setFestivalOn(true);
-    const festivalScope = scope === 'festival' || festivalOn;
-    const runtime = festivalScope ? festivalCampus.runtime ?? base.runtime : base.runtime;
+    // Resolve against the requested campus immediately, before React applies the toggle.
+    const festivalScope = campusScopeOf(target) === 'festival';
+    const runtime = (festivalScope ? festivalCampus : base).runtime;
+    const previousOrigin = festivalScope === festivalOn && from
+      && (endpointFor(from).kind === 'point' || runtime?.graph.nodes.has(from.id)) ? from : null;
+    setFestivalOn(festivalScope);
+    setFrom(previousOrigin);
+    setBoothFocus(null); setRestroom(null); setRestroomGender('any'); setRoundTrip(false);
+    setPressPin(null); setPreview(null); setRoadview(null); setNavSummary(null);
+    if (festivalScope !== festivalOn) setFocus(null);
     // 무대·부스처럼 지점이 비어 있는 축제 목적지는 오버레이의 장소·부스·게이트 이름으로 지점을 찾는다(메인 무대(노천극장) 등).
-    const festivalNode = scope === 'festival' ? festivalNodeFor(drawnOverlay(overlayState), runtime?.graph.nodes, target) : null;
+    const festivalNode = festivalScope ? festivalNodeFor(drawnOverlay(overlayState), runtime?.graph.nodes, target) : null;
     const wanted = festivalNode && festivalNode !== target.nodeId ? { ...target, nodeId: festivalNode } : target;
     const { destination: resolved, start, missingFlow } = planIntent(runtime, wanted);
     if (resolved.kind === 'selected' && !missingFlow) {
@@ -325,7 +328,7 @@ export function MapScreen({ active = true, photoCatalog = EMPTY_PHOTO_CATALOG, p
       setTo(snapped ? { ...resolved.place, name: target.name } : resolved.place);
       if (start) setFrom(start);
       // 출발지가 정해져 있으면(대기열 시작 지점, 또는 앞서 고른 출발지) 길찾기를 바로 시작한다.
-      const origin = start ?? from;
+      const origin = start ?? previousOrigin;
       const next = origin ? requestFor(origin, resolved.place, mode) : null;
       if (next) { setRequest(next); setRouteEpoch((n) => n + 1); }
       // Route planning starts on the outdoor map even for a room: the user opens the building themselves.
@@ -336,7 +339,10 @@ export function MapScreen({ active = true, photoCatalog = EMPTY_PHOTO_CATALOG, p
       setTo(null);
       if (target.flow) setFrom(null);
       setQuery(target.searchTerm); setSearch('to');
-      setMessage(resolved.kind === 'search' ? resolved.message : '입장·퇴장 지점 연결이 아직 없습니다. 실제 출발지와 목적지를 직접 선택해 주세요.');
+      const detail = !runtime ? '요청한 지도 데이터를 불러오지 못했습니다. 지도를 새로고침한 뒤 다시 시도해 주세요.'
+        : resolved.kind === 'search' ? resolved.message
+          : '입장·퇴장 지점 연결이 아직 없습니다. 실제 출발지와 목적지를 직접 선택해 주세요.';
+      setMessage(target.demo && target.kind === 'event' ? `예시 장소는 실제 위치가 아닐 수 있습니다. ${detail}` : detail);
     }
     dispatch({ type: 'consumed', sequence: intent.sequence });
   }, [intentState, base.runtime, festivalCampus.runtime, overlayState, demo, dispatch]);
