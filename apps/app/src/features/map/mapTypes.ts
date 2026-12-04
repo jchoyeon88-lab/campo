@@ -17,6 +17,11 @@ export interface MapProps {
   center: RoutePoint;
   /** A bounded, scroll-friendly map preview that fits its registered points. */
   inline?: boolean;
+  /**
+   * With `inline`: let the user drag and pinch-zoom the preview (rotation and pitch stay off). Default false (a still
+   * preview). The camera refits only when the points to fit change, so it does not snap back after the user moved it.
+   */
+  interactive?: boolean;
   label: string;
   route: CampusRouteView | null;
   from: CampusPlace | null;

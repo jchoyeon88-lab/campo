@@ -68,7 +68,7 @@ interface ViewSink { moving: (view: MapView) => void; settled: (view: MapView) =
 const CampusMapView = memo(function CampusMapView({ center, label, route, from, to, places, favoriteIds, graph, buildingId, level, position, flow, onPoint, onPlace, focus = null, selected = null, fitPadding,
   photoSpots, onPhotoSpot, stepGroups, onStepGroup, preview = null, onOpenPreview,
   highlightBuildings = false, mappedBuildingIds = NO_IDS, onBuildingPress, hasBuildingPress, pickedBuildingId = null, markedBuildingId = null, highlight = null, stepFocus = null, onCenter,
-  threeD = false, onLongPress, pressPin = null, festival = null, onFestivalGate, onFestivalBooth, hideSelectedPin = false, inline = false }: ViewProps) {
+  threeD = false, onLongPress, pressPin = null, festival = null, onFestivalGate, onFestivalBooth, hideSelectedPin = false, inline = false, interactive = false }: ViewProps) {
   const camera = useRef<CameraRef>(null);
   const [loaded, setLoaded] = useState(false);
   // Current viewport (center, zoom, bearing, size). Kept in a ref: a region event must not re-render the map. The marker
@@ -195,16 +195,24 @@ const CampusMapView = memo(function CampusMapView({ center, label, route, from, 
   useEffect(() => {
     if (loaded) camera.current?.jumpTo({ center: [center.lng, center.lat], zoom: 16 });
   }, [center.lng, center.lat, loaded]);
-  useEffect(() => {
-    if (!inline || !loaded || inlineSize.width <= 0 || inlineSize.height <= 0) return;
+  // Inline preview: fit the listed points; the festival gates and booth blocks only join when the full layout is drawn
+  // (a filtered list fits its own booths, not GATE A/B/C). Keyed by the bounds themselves, so a re-render with the same
+  // points (or the user dragging an interactive preview) never pulls the camera back.
+  const inlineBounds = useMemo(() => {
+    if (!inline) return null;
     const blocks = festival?.overlay.booths ?? [];
-    const gatePoints = !places.length || blocks.length
+    const gatePoints = blocks.length
       ? (festival?.overlay.gates ?? []).flatMap((gate) => gate.position ? [{ lng: gate.position[0], lat: gate.position[1] }] : [])
       : [];
     const blockPoints = blocks.flatMap((booth) => booth.polygon.map(([lng, lat]) => ({ lng, lat })));
-    const bounds = routeBounds([...places, ...gatePoints, ...blockPoints]);
-    if (bounds) camera.current?.fitBounds(bounds, { padding: { top: 24, right: 24, bottom: 24, left: 24 }, duration: 0 });
-  }, [inline, inlineSize, loaded, places, festival]);
+    return routeBounds([...places, ...gatePoints, ...blockPoints]);
+  }, [inline, places, festival]);
+  const inlineKey = inlineBounds ? inlineBounds.join(',') : '';
+  useEffect(() => {
+    if (!inline || !loaded || inlineSize.width <= 0 || inlineSize.height <= 0 || !inlineBounds) return;
+    camera.current?.fitBounds(inlineBounds, { padding: { top: 24, right: 24, bottom: 24, left: 24 }, duration: 0 });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [inline, inlineSize.width, inlineSize.height, loaded, inlineKey]);
   useEffect(() => {
     if (!loaded) return;
     const floorPoints = places.map((p) => ({ lng: p.lng, lat: p.lat }));
@@ -266,8 +274,8 @@ const CampusMapView = memo(function CampusMapView({ center, label, route, from, 
   return <View accessibilityLabel={label} style={styles.frame} onLayout={onLayout}>
     {/* The native compass, attribution button and logo are off: the app draws its own compass (bottom left) and OSM_ATTRIBUTION below. */}
     <Map style={styles.map} {...(inline ? {
-      androidView: 'texture', dragPan: false, touchZoom: false, touchRotate: false, touchPitch: false,
-      doubleTapZoom: false, doubleTapHoldZoom: false,
+      androidView: 'texture', dragPan: interactive, touchZoom: interactive, touchRotate: false, touchPitch: false,
+      doubleTapZoom: interactive, doubleTapHoldZoom: false,
     } : {})} mapStyle={OSM_RASTER_STYLE} compass={false} attribution={false} logo={false}
       onRegionIsChanging={onMoving} onRegionDidChange={onSettled}
       onPress={onMapPress} onLongPress={onMapLongPress}
