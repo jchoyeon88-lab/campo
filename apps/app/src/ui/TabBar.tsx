@@ -5,7 +5,7 @@ import { FESTIVAL_ICON_OFF } from './festivalIcon.ts';
 import { TABS, type Tab } from '../state/model.ts';
 import { theme as t } from './theme.ts';
 import { screenLayout } from './layout.ts';
-const SHORT_LABELS: Record<Tab, string> = { '지도·길찾기': '지도', '논술': '논술', '축제': '축제', '학교행사': '학교행사', '내정보': '내정보' };
+const SHORT_LABELS: Record<Tab, string> = { '지도·길찾기': '지도', '논술': '논술', '축제': '축제', '학교행사': '행사', '내정보': '내정보' };
 // TABS(state/model.ts) 순서(논술·축제·지도·길찾기·학교행사·내정보)와 같은 순서로 맞춘다.
 const ICONS = [
   { on: require('../../assets/tabs/essay_active.png'), off: require('../../assets/tabs/essay_inactive.png') },

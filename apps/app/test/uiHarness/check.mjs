@@ -1583,12 +1583,31 @@ try {
       let i = 0;
       for (const name of ['지도·길찾기', '논술', '축제', '학교행사', '내정보']) {
         await tab(p, name).click(); await selected(p, name);
-        if (name === '내정보') await p.getByRole('heading', { name, exact: true }).waitFor();
+        if (name === '지도·길찾기') await button(p, '장소 검색 열기').waitFor();
+        else await p.getByRole('heading', { name: name === '논술' ? '논술 안내' : name, exact: true }).waitFor();
         const metrics = await p.evaluate(() => ({ width: innerWidth, height: innerHeight, bodyWidth: document.body.scrollWidth, bodyHeight: document.body.scrollHeight, tabs: [...document.querySelectorAll('[role=tab]')].map((el) => { const r = el.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height }; }) }));
         assert.ok(metrics.bodyWidth <= size.width + 1, JSON.stringify(metrics));
         assert.ok(metrics.bodyHeight <= size.height + 1, JSON.stringify(metrics));
         assert.equal(metrics.tabs.length, 5);
         for (const rect of metrics.tabs) { assert.ok(rect.width >= 44 && rect.height >= 44, JSON.stringify(rect)); assert.ok(rect.x >= -1 && rect.x + rect.width <= size.width + 1 && rect.y + rect.height <= size.height + 1, JSON.stringify(rect)); }
+        if (name === '지도·길찾기' && size.fontScale) {
+          assert.equal(await tab(p, '학교행사').textContent(), '행사');
+          const controls = await Promise.all([
+            button(p, '장소 검색 열기'), button(p, '길찾기'), button(p, '가장 가까운 화장실 찾기'),
+            p.getByRole('switch', { name: '축제 지도' }),
+          ].map((item) => item.boundingBox()));
+          for (const action of [button(p, /^3D 보기/), button(p, '내 위치로 이동')]) {
+            const box = await action.boundingBox();
+            assert.ok(box && box.width >= 44 && box.height >= 44);
+            for (const control of controls) {
+              assert.ok(control && (box.x >= control.x + control.width || box.x + box.width <= control.x
+                || box.y >= control.y + control.height || box.y + box.height <= control.y), JSON.stringify({ box, control }));
+            }
+          }
+          const notice = await text(p, '오프라인 지도 사용 중').boundingBox();
+          const refresh = await button(p, '지도 새로고침').boundingBox();
+          assert.ok(notice && refresh && notice.y + notice.height <= refresh.y);
+        }
         if (name === '축제') {
           await button(p, 'DAY 2 · 10/2(금)').click();
           const hours = exactText(p, '10:00 ~ 20:00').first();

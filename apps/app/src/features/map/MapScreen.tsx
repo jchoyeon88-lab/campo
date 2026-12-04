@@ -79,6 +79,7 @@ const INDOOR_OUTSIDE_HINT = "지금은 이 건물 실내만 선택할 수 있습
 export function MapScreen({ active = true, photoCatalog = EMPTY_PHOTO_CATALOG, photoNotice = '', festivalContent = null }: { active?: boolean; photoCatalog?: PhotoCatalog; photoNotice?: string; festivalContent?: ContentData | null }) {
   const window = useWindowDimensions();
   const layout = screenLayout(window.width, window.height, window.fontScale);
+  const compactMapControls = window.width < 380 && window.fontScale > 1.3;
   const { dispatch } = useAppActions();
   // Only the fields this screen reads: a tab switch or an estimate update does not re-render the map screen.
   const defaultMode = useAppSelector((s) => s.defaultMode);
@@ -712,7 +713,7 @@ export function MapScreen({ active = true, photoCatalog = EMPTY_PHOTO_CATALOG, p
       </Pressable>)}
       {placesOpen && scopePlaces.length > 20 && <TextButton title={placesExpanded ? '장소 목록 접기' : `장소 ${scopePlaces.length}개 전체 보기`} onPress={() => setPlacesExpanded((value) => !value)} />}
     </View>}
-    {demo === 'none' && <View style={[st.refreshRow, offline && st.offline]}>
+    {demo === 'none' && <View style={[st.refreshRow, layout.stackActions && st.refreshStack, offline && st.offline]}>
       <View style={st.selectedCopy} accessibilityLiveRegion="polite">
         <Text style={offline ? st.offlineTitle : st.caption}>{offline ? '오프라인 지도 사용 중' : mapRefreshing ? '지도를 새로고침하고 있습니다.' : MAP_REFRESH_HINT}</Text>
         {offline && <Text style={st.caption}>{mapRefreshing ? '서버 지도를 다시 확인하고 있습니다.' : offlineDetail}</Text>}
@@ -994,7 +995,7 @@ export function MapScreen({ active = true, photoCatalog = EMPTY_PHOTO_CATALOG, p
         </View>
       </View>}
       {screen !== 'pick' && search === null && <View style={st.bottomStack} pointerEvents="box-none">
-        <View style={st.fabs} pointerEvents="box-none">
+        <View style={[st.fabs, compactMapControls && st.fabsRow]} pointerEvents="box-none">
           <RoundButton label={threeD ? '3D 보기 끄기' : '3D 보기, 건물 층을 세워서 보기'} selected={threeD} onPress={() => setThreeD((value) => !value)}
             onLongPress={__DEV__ ? () => setDevOpen((value) => !value) : undefined} longPressLabel={DEV_MENU_HINT}><Stack3DIcon on={threeD} /></RoundButton>
           {demo === 'none' && <RoundButton label="내 위치로 이동" busy={gpsBusy} onPress={() => void locateMe()}><LocateIcon color={myLocation ? t.color.primary : t.color.text} /></RoundButton>}
@@ -1038,6 +1039,7 @@ const st = StyleSheet.create({
   // Floating stack at the bottom right: building switch above 내 위치로 이동 (right 16, bottom 96 / 34), and the floor card under them.
   bottomStack: { position: 'absolute', left: 16, right: 16, bottom: 34, gap: 12 },
   fabs: { alignSelf: 'flex-end', gap: 14 },
+  fabsRow: { flexDirection: 'row' },
   devMenu: { alignSelf: 'flex-end', width: 280, maxWidth: '100%', backgroundColor: t.color.surface, borderRadius: 18, padding: 14, gap: 8, ...floating },
   busy: { flexDirection: 'row', alignItems: 'center', gap: 8 }, busyText: { fontSize: 13, color: t.color.muted },
   sheetTitle: { fontSize: 20, lineHeight: 27, fontWeight: '800', color: t.color.text, letterSpacing: -0.3, flexShrink: 1 },
@@ -1065,6 +1067,7 @@ const st = StyleSheet.create({
   navPanel: { flexShrink: 0, marginTop: -18, paddingTop: 14, paddingBottom: 12, borderTopLeftRadius: t.radii.sheet, borderTopRightRadius: t.radii.sheet, backgroundColor: t.color.surface, ...floating },
   navInner: { width: '100%', alignSelf: 'center', gap: 10 },
   refreshRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: t.space.sm, flexWrap: 'wrap' },
+  refreshStack: { flexDirection: 'column', flexWrap: 'nowrap', alignItems: 'stretch' },
   navHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: t.space.sm },
   summaryChip: { marginLeft: 'auto', alignSelf: 'center' },
   navCard: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 96, padding: 10, borderRadius: 16, backgroundColor: t.color.soft },

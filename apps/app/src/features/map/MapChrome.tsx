@@ -81,10 +81,11 @@ function Diamond({ w, h, cy, color, opacity = 1 }: { w: number; h: number; cy: n
 }
 export function SearchBar({ onSearch, onRoute }: { onSearch: () => void; onRoute: () => void }) {
   const { width, fontScale } = useWindowDimensions();
-  return <View style={[c.searchRow, width < 380 && fontScale > 1.3 && c.searchRowStack]}>
-    <Pressable accessibilityRole="button" accessibilityLabel="장소 검색 열기" onPress={onSearch} style={({ pressed }) => [c.searchPill, width < 380 && fontScale > 1.3 && c.searchPillStack, pressed && { backgroundColor: t.color.sunken }]}>
+  const stacked = width < 380 && fontScale > 1.3;
+  return <View style={[c.searchRow, stacked && c.searchRowStack]}>
+    <Pressable accessibilityRole="button" accessibilityLabel="장소 검색 열기" onPress={onSearch} style={({ pressed }) => [c.searchPill, stacked && c.searchPillStack, pressed && { backgroundColor: t.color.sunken }]}>
       <SearchIcon color={t.color.primary} />
-      <Text numberOfLines={1} style={c.searchText}>{SEARCH_PLACEHOLDER}</Text>
+      <Text numberOfLines={1} style={c.searchText}>{stacked ? '장소 검색' : SEARCH_PLACEHOLDER}</Text>
     </Pressable>
     <Pressable accessibilityRole="button" accessibilityLabel="길찾기" onPress={onRoute} style={({ pressed }) => [c.routeButton, pressed && { backgroundColor: t.color.primaryPressed }]}>
       <Text style={c.routeButtonText}>길찾기</Text>
