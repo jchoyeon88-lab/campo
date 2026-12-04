@@ -5,7 +5,7 @@ import { useAppActions, useAppSelector } from '../../state/AppState.tsx';
 import { ActionCell, ActionRow, Button, Caption } from '../../ui/kit.tsx';
 import { theme as t } from '../../ui/theme.ts';
 
-export function DestinationActions({ destination, star = false }: { destination: Destination; star?: boolean }) {
+export function DestinationActions({ destination, star = false, canNavigate = true }: { destination: Destination; star?: boolean; canNavigate?: boolean }) {
   const { dispatch } = useAppActions();
   const favorite = useAppSelector((s) => s.favorites.some((item) => item.key === destination.key));
   const [favoriteChanged, setFavoriteChanged] = useState(false);
@@ -16,7 +16,7 @@ export function DestinationActions({ destination, star = false }: { destination:
   };
   return <View>
     <ActionRow>
-      <ActionCell><Button title="여기까지 길찾기" onPress={() => dispatch({ type: 'navigate', destination })} /></ActionCell>
+      <ActionCell><Button disabled={!canNavigate} title="여기까지 길찾기" onPress={() => dispatch({ type: 'navigate', destination })} /></ActionCell>
       <ActionCell>{star
         ? <Pressable accessibilityRole="button" accessibilityLabel={favoriteLabel} accessibilityState={{ selected: favorite }}
             style={({ pressed }) => [st.starButton, pressed && { backgroundColor: t.color.soft }]} onPress={toggleFavorite}>
