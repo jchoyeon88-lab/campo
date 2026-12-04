@@ -144,6 +144,16 @@ describe('한마당 주점 부스 블록(축제 오버레이)', () => {
     }
   });
 
+  it('이름표에 1일차·2일차 번호와 주점 이름이 함께 있다', () => {
+    // 편집기 「부스」 목록·앱 부스 시트가 이 이름을 그대로 쓴다(다 다르게 보여 어느 칸인지 알 수 있다).
+    const day2 = new Map(DAY2);
+    for (const [id, title] of DAY1) {
+      const booth = PUBS.find((b) => b.id === id);
+      expect(booth?.name, id).toBe(`1일차 ${title} · 2일차 ${day2.get(id) ?? '휴무'}`);
+    }
+    expect(new Set(PUBS.map((b) => b.name)).size).toBe(PUBS.length);
+  });
+
   it('어떤 천막도 건물과 겹치지 않고, 건물 벽에서 1 m 넘게 떨어져 있다', () => {
     for (const booth of PUBS) {
       const ring = toXY(booth.polygon);
