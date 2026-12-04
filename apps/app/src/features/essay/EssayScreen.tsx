@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { SourceNotice, type SourceProps } from '../content/SourceNotice.tsx';
 import { selectEssays } from '../content/selectors.ts';
@@ -17,7 +17,7 @@ import { checkInSchedule } from './time.ts';
 const EMPTY_CHECKS: readonly string[] = [];
 
 export function EssayScreen({ data, active = true, sourceMode = 'demo', sourceNotice = null, onReload, reloading = false }: {
-  data: ContentData; active?: boolean; reloading?: boolean;
+  data: ContentData; active?: boolean;
 } & SourceProps) {
   const lastEstimate = useAppSelector((s) => s.lastEstimate);
   const [date, setDate] = useState<string | null>(null);
@@ -34,6 +34,9 @@ export function EssayScreen({ data, active = true, sourceMode = 'demo', sourceNo
   const demo = sourceMode === 'demo';
   const back = useCallback(() => setSelectedId(null), []);
   useScreenBack(active && !!selected, back);
+  useEffect(() => {
+    if (selectedId !== null && !selected) back();
+  }, [selectedId, selected, back]);
   const destination = selected ? essayDestination(selected, demo) : null;
   const travel = destination?.nodeId && lastEstimate?.nodeId === destination.nodeId && lastEstimate.campus === campusScopeOf(destination)
     ? lastEstimate.timeSec : null;
@@ -51,8 +54,7 @@ export function EssayScreen({ data, active = true, sourceMode = 'demo', sourceNo
       <Text style={s.link}>←  시험 목록으로</Text>
     </Pressable></View>}
     <SourceNotice sourceMode={sourceMode} sourceNotice={sourceNotice} onReload={onReload} reloading={reloading}
-      demoText={`${sourceNotice ?? '예시 정보를 표시합니다.'} 실제 시험 일정·고사장·준비물은 학교 공식 공지를 확인해 주세요.`}
-      showDemoDetail={false} />
+      demoText={`${sourceNotice ?? '예시 정보를 표시합니다.'} 실제 시험 일정·고사장·준비물은 학교 공식 공지를 확인해 주세요.`} />
     {selected ? <EssayDetail key={scope} exam={selected} demo={demo} past={selected.examDate < today} travel={travel}
       checked={checks[scope] ?? EMPTY_CHECKS} onToggle={toggle} /> : <>
       {dates.length > 0 && <View style={st.group}>

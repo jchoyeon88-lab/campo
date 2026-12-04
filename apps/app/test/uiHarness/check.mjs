@@ -406,6 +406,45 @@ try {
     await absent(text(p, '예시 정보 안내'));
     await absent(inProgress);
   }, undefined, 'recovering');
+  await scenario('shared retry waits for photos and drops a removed festival detail', async (p) => {
+    await tab(p, '축제').click();
+    await button(p, '부스').first().click();
+    await button(p, '부스 상세 보기').first().click();
+    await button(p, '← 부스 목록으로').waitFor();
+
+    let releasePhotos;
+    const holdPhotos = new Promise((resolve) => { releasePhotos = resolve; });
+    let festivalReads = 0;
+    await p.route('https://example.test/rest/v1/**', async (route) => {
+      const table = new URL(route.request().url()).pathname.split('/').at(-1);
+      const headers = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'apikey,authorization', 'Access-Control-Allow-Methods': 'GET' };
+      if (route.request().method() === 'OPTIONS') { await route.fulfill({ status: 204, headers }); return; }
+      if (table === 'festival_days' && ++festivalReads === 1) { await route.fulfill({ status: 503, headers, json: [] }); return; }
+      if (table === 'campus_photos') await holdPhotos;
+      await route.fulfill({ status: 200, headers, json: LIVE_ROWS[table] });
+    });
+
+    const firstFailure = p.waitForResponse((response) => new URL(response.url()).pathname.endsWith('/festival_days') && response.status() === 503);
+    await button(p, '다시 불러오기').click();
+    await firstFailure;
+    await tab(p, '논술').click();
+    await settle(p);
+    const loading = button(p, '불러오는 중…');
+    await loading.waitFor();
+    assert.ok(await loading.isDisabled());
+    await tab(p, '축제').click();
+    await button(p, '← 부스 목록으로').waitFor();
+    assert.ok(await loading.isDisabled());
+    assert.equal(festivalReads, 1);
+
+    releasePhotos();
+    await button(p, '다시 불러오기').click();
+    await text(p, '검사 서버 축제').waitFor();
+    await absent(text(p, '예시 정보 안내'));
+    await absent(button(p, '← 부스 목록으로'));
+    assert.equal(festivalReads, 2);
+  }, undefined, 'offline');
+
   await scenario('essay and school event details survive the map back stack', async (p) => {
     for (const [name, open, action] of [['논술', '고사장 상세 보기', '고사장 길찾기'], ['학교행사', '행사 상세 보기', '여기까지 길찾기']]) {
       await tab(p, name).click();

@@ -15,7 +15,7 @@ import { eventClock, eventDate, eventStatus, eventTiming } from './eventTime.ts'
 const CATEGORY_TONE: Record<EventCategory, Tone> = { 입학: 'blue', 설명회: 'green', 강연: 'navy', 행사: 'amber', 공지: 'navy' };
 const DEMO_NOTICE = '서버에서 행사 정보를 불러오지 못해 예시 정보를 표시합니다. 실제 일정은 학교 공식 공지를 확인해 주세요.';
 
-export function EventsScreen({ data, active = true, sourceMode = 'demo', sourceNotice = null, onReload, reloading = false }: { data: ContentData; active?: boolean; reloading?: boolean } & SourceProps) {
+export function EventsScreen({ data, active = true, sourceMode = 'demo', sourceNotice = null, onReload, reloading = false }: { data: ContentData; active?: boolean } & SourceProps) {
   const [category, setCategory] = useState<'전체' | EventCategory>('전체');
   const [period, setPeriod] = useState<'전체' | '다가오는 행사'>('전체');
   const [query, setQuery] = useState('');
@@ -33,9 +33,8 @@ export function EventsScreen({ data, active = true, sourceMode = 'demo', sourceN
   const open = (row: SchoolEvent) => setSelectedId(row.id);
   // Keep the list's ScrollView mounted while viewing a detail or navigating from it.
   const page = { quiet: true, title: '학교행사', subtitle: '설명회·특강·행사 안내' };
-  const retry = { reloading }; // Consumed by the common retry notice once FEST-05 is merged.
-  const notice = <SourceNotice sourceMode={sourceMode} sourceNotice={sourceMode === 'demo' && sourceNotice ? DEMO_NOTICE : sourceNotice}
-    onReload={onReload} demoText={sourceNotice ? DEMO_NOTICE : CONTENT_NOTICE} {...retry} />;
+  const notice = <SourceNotice sourceMode={sourceMode} sourceNotice={sourceNotice}
+    onReload={onReload} demoText={sourceNotice ? DEMO_NOTICE : CONTENT_NOTICE} reloading={reloading} />;
   return <>
     <View style={selected ? st.hidden : st.pane}>
       <Page {...page}>

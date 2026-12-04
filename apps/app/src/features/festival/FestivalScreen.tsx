@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { SourceNotice, type SourceProps } from '../content/SourceNotice.tsx';
 import { selectStalls } from '../content/selectors.ts';
@@ -55,7 +55,11 @@ export function FestivalScreen({ data, active = true, sourceMode = 'demo', sourc
   const performances = data.performances.filter((row) => row.dayId === currentDay?.id);
   const selected = dayStalls.find((row) => row.id === selectedId);
   const hasPosition = (stall: FestivalStall) => Boolean(stall.nodeId && campus.graph?.nodes.has(stall.nodeId));
-  useScreenBack(active && selected !== undefined, useCallback(() => setSelectedId(null), []));
+  const closeDetail = useCallback(() => setSelectedId(null), []);
+  useScreenBack(active && !!selected, closeDetail);
+  useEffect(() => {
+    if (selectedId !== null && !selected) closeDetail();
+  }, [selectedId, selected, closeDetail]);
   const firstShow = timetableSlots(performances)[0]?.startsAt;
   const dayHours = festivalHours(currentDay?.opensAt, currentDay?.closesAt);
   const hours = dayHours ?? guide.wristband?.hours ?? null;
@@ -66,10 +70,13 @@ export function FestivalScreen({ data, active = true, sourceMode = 'demo', sourc
   };
   const clearFilters = () => { setCategory('전체'); setArea('전체'); setQuery(''); };
 
+  const notice = <SourceNotice sourceMode={sourceMode} sourceNotice={sourceNotice} onReload={onReload}
+    reloading={reloading} demoText={CONTENT_NOTICE} />;
+
   return <Page quiet resetKey={selected?.id ?? null} title="축제" subtitle={festival ? `${shortDate(festival.startsOn)} – ${shortDate(festival.endsOn)} · 한양대학교 서울캠퍼스` : ''}>
     {!festival ? <Empty message="공개된 축제 정보가 없습니다." /> : selected ?
       <StallDetail stall={selected} demo={demo} hasPosition={hasPosition(selected)} fromServices={view === '이용 안내'}
-        onBack={() => setSelectedId(null)} onFlow={(flow) => dispatch({ type: 'navigate', destination: flowDestination(selected, flow, demo) })} /> : <>
+        notice={notice} onBack={closeDetail} onFlow={(flow) => dispatch({ type: 'navigate', destination: flowDestination(selected, flow, demo) })} /> : <>
       <Hero eyebrow={currentDay ? dayLabel(currentDay, days.indexOf(currentDay)) : null} title={festival.name}>
         <View style={st.wrap}>
           {demo && <Badge label="예시 일정" />}
@@ -92,7 +99,7 @@ export function FestivalScreen({ data, active = true, sourceMode = 'demo', sourc
           : <Disclosure key={notice.id} tone={tone} glyph={icon} title={notice.title} caption={notice.tone === 'traffic' ? '교통 안내' : null}><Body>{notice.body}</Body></Disclosure>;
       })}
       {festival.summary && <Disclosure title="축제 소개" tone="navy"><Body>{festival.summary}</Body></Disclosure>}
-      <SourceNotice sourceMode={sourceMode} sourceNotice={sourceNotice} onReload={onReload} reloading={reloading} showDemoDetail={false} demoText={CONTENT_NOTICE} />
+      {notice}
       {view === '타임테이블' && <Timetable performances={performances} guide={guide} demo={demo} />}
       {view === '입장·동선' && <EntryAndFlows guide={guide} dayId={currentDay?.id} demo={demo} onNavigate={(destination) => dispatch({ type: 'navigate', destination })} />}
       {view === '부스 찾기' && <>
@@ -124,7 +131,7 @@ export function FestivalScreen({ data, active = true, sourceMode = 'demo', sourc
       </>}
       {view === '이용 안내' && <Services guide={guide} stalls={dayStalls} hasPosition={hasPosition} onOpen={(row) => setSelectedId(row.id)} />}
     </>}
-    {!festival && <SourceNotice sourceMode={sourceMode} sourceNotice={sourceNotice} onReload={onReload} reloading={reloading} showDemoDetail={false} demoText={CONTENT_NOTICE} />}
+    {!festival && notice}
   </Page>;
 }
 
@@ -238,13 +245,14 @@ function StallRow({ stall, hasPosition, onOpen }: { stall: FestivalStall; hasPos
   </Card>;
 }
 
-function StallDetail({ stall, demo, hasPosition, fromServices, onBack, onFlow }: {
-  stall: FestivalStall; demo: boolean; hasPosition: boolean; fromServices: boolean; onBack: () => void; onFlow: (flow: StallFlow) => void;
+function StallDetail({ stall, demo, hasPosition, fromServices, notice, onBack, onFlow }: {
+  stall: FestivalStall; demo: boolean; hasPosition: boolean; fromServices: boolean; notice: ReactNode; onBack: () => void; onFlow: (flow: StallFlow) => void;
 }) {
   const number = stallNumber(stall);
   const perks = stallPerks(stall);
   return <>
     <Button tone="ghost" title={fromServices ? '← 이용 안내로' : '← 부스 목록으로'} onPress={onBack} />
+    {notice}
     <Hero eyebrow={number ? `${stall.category} ${number}번` : stall.category} title={stall.name} subtitle={stall.kind !== stall.category ? stall.kind ?? null : null}>
       <HeroStat wrap value={festivalHours(stall.opensAt, stall.closesAt) ?? '공지 전'} label="운영 시간" />
       <HeroStat wrap value={stall.areaLabel ?? stall.buildingCode ?? '위치 공지 전'} label="구역" />
