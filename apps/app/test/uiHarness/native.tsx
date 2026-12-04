@@ -70,13 +70,22 @@ export const KeyboardAvoidingView = View;
 export function ActivityIndicator() { return <div role="progressbar">처리 중</div>; }
 export const StyleSheet = { create: <T,>(style: T) => style, absoluteFill: { position: 'absolute', inset: 0 } };
 export const Platform = { OS: 'android' };
-export const AppState = { addEventListener: () => ({ remove() {} }) };
+const appStateListeners = new Set<(state: string) => void>();
+export const AppState = { addEventListener: (_event: string, listener: (state: string) => void) => {
+  appStateListeners.add(listener);
+  return { remove: () => appStateListeners.delete(listener) };
+} };
+(window as any).__campoAppState = (state: string) => { for (const listener of appStateListeners) listener(state); };
 const backCallbacks = new Set<() => boolean>();
 export const BackHandler = { addEventListener: (_event: string, callback: () => boolean) => { backCallbacks.add(callback); return { remove: () => backCallbacks.delete(callback) }; } };
 (window as any).__campoBack = () => { for (const callback of [...backCallbacks].reverse()) if (callback()) return true; return false; };
 (window as any).__campoFontScale = 1;
 (window as any).__campoLinks = [];
-export const Linking = { openURL: async (url: string) => { (window as any).__campoLinks.push(url); }, openSettings: async () => { (window as any).__campoLinks.push('app-settings'); } };
+async function openLink(url: string) {
+  (window as any).__campoLinks.push(url);
+  if ((window as any).__campoFailedLink === url) throw Error('Test link failure');
+}
+export const Linking = { openURL: openLink, openSettings: () => openLink('app-settings') };
 function subscribe(listener: () => void) { window.addEventListener('resize', listener); return () => window.removeEventListener('resize', listener); }
 function snapshot() { return `${window.innerWidth}:${window.innerHeight}:${(window as any).__campoFontScale ?? 1}`; }
 export function useWindowDimensions() {

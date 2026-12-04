@@ -256,6 +256,34 @@ try {
     const links = await p.evaluate(() => window.__campoLinks);
     assert.ok(links.includes('https://github.com/expo/expo')); assert.ok(links.includes('app-settings'));
   });
+  await scenario('Me permission checks refresh on reentry and foreground without requesting GPS', async (p) => {
+    await p.evaluate(() => { window.__campoPermission = 'undetermined'; window.__campoPausePermission = true; });
+    await tab(p, '내정보').click();
+    await p.waitForFunction(() => Boolean(window.__campoFinishPermission));
+    assert.equal(await exactText(p, '확인 중').count(), 2);
+    assert.equal(await button(p, '권한 다시 확인').isDisabled(), true);
+    await p.evaluate(() => { window.__campoAppState('active'); window.__campoPausePermission = false; window.__campoFinishPermission(); });
+    await exactText(p, '미허용').first().waitFor();
+    assert.equal(await exactText(p, '미허용').count(), 2);
+    assert.equal(await p.evaluate(() => window.__campoPermissionReads), 1);
+
+    await p.evaluate(() => { window.__campoPermission = 'blocked'; window.__campoFailedLink = 'app-settings'; });
+    await button(p, '권한 다시 확인').click();
+    await text(p, '기기 설정에서 위치 권한을 허용해 주세요.').waitFor();
+    assert.equal(await exactText(p, '거절됨').count(), 2);
+    await button(p, '기기 앱 설정 열기').click(); await text(p, '기기 설정을 열지 못했습니다.').waitFor();
+    await p.evaluate(() => { window.__campoFailedLink = undefined; });
+    await button(p, '기기 앱 설정 열기').click(); await absent(text(p, '기기 설정을 열지 못했습니다.'));
+    await p.evaluate(() => { window.__campoAppState('background'); window.__campoPermission = 'granted'; window.__campoAppState('active'); });
+    await text(p, '지도에서 현재 위치 안내를 사용할 수 있습니다.').waitFor();
+    assert.equal(await exactText(p, '허용됨').count(), 2);
+
+    await tab(p, '논술').click(); await selected(p, '논술');
+    await p.evaluate(() => { window.__campoPermission = 'error'; });
+    await tab(p, '내정보').click(); await text(p, '위치 권한을 확인하지 못했습니다.').waitFor();
+    assert.equal(await exactText(p, '확인 불가').count(), 2);
+    assert.equal(await p.evaluate(() => window.__campoPermissionRequests ?? 0), 0);
+  });
   await scenario('walking preferences update real map controls and denied GPS stays manual', async (p) => {
     await tab(p, '내정보').click(); await p.getByRole('radio', { name: '휠체어 보행', exact: true }).click();
     await tab(p, '지도·길찾기').click(); await button(p, '길찾기').click();

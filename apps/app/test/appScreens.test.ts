@@ -138,9 +138,9 @@ describe('A screen rendering with mocked native views (not device tests)', () =>
     expect(render(createElement(EventsScreen, { data: DEMO_CONTENT }))).toContain('가상 입학설명회');
     expect(render(createElement(EventsScreen, { data: { ...DEMO_CONTENT, events: [] } }))).toContain('조건에 맞는 행사가 없습니다');
   });
-  it('renders profiles, session-only favorites, privacy links and open-source notices', () => {
+  it('renders profiles, favorites, privacy links and open-source notices', () => {
     const html = render(createElement(MeScreen));
-    for (const label of ['일반 보행', '계단 회피', '휠체어 보행', '위치·센서 권한', 'OpenStreetMap', '개인정보 처리방침']) expect(html).toContain(label);
+    for (const label of ['일반 보행', '계단 회피', '휠체어 보행', '위치 권한', 'OpenStreetMap', '개인정보 처리방침']) expect(html).toContain(label);
     for (const gone of ['조원', '시제품', '개발용', '앱을 완전히 종료하면 초기화']) expect(html).not.toContain(gone);
   });
   it('links the legal pages and the team contact without placeholder copy', () => {

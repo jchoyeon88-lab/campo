@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { Linking, Pressable, StyleSheet, Text, View } from 'react-native';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { AppState, Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 import * as Location from 'expo-location';
 import { useAppActions, useAppSelector } from '../../state/AppState.tsx';
 import type { DefaultMode, Destination } from '../../state/model.ts';
@@ -14,6 +14,7 @@ const PROFILES: { mode: DefaultMode; title: string; description: string; glyph: 
 ];
 type Permission = { label: string; tone: Tone; detail: string };
 const CHECKING: Permission = { label: '확인 중', tone: 'neutral', detail: '위치 권한 상태를 확인하고 있습니다.' };
+const UNAVAILABLE: Permission = { label: '확인 불가', tone: 'neutral', detail: '위치 권한을 확인하지 못했습니다. 다시 확인해 주세요.' };
 const KIND: Record<string, { label: string; glyph: string; tone: Tone }> = {
   place: { label: '장소', glyph: '📍', tone: 'blue' }, stall: { label: '부스', glyph: '🎪', tone: 'amber' }, event: { label: '행사', glyph: '📅', tone: 'green' },
 };
@@ -24,28 +25,45 @@ export function MeScreen({ active = true, contentMode = 'demo' }: { active?: boo
   const { dispatch } = useAppActions();
   const defaultMode = useAppSelector((s) => s.defaultMode);
   const allFavorites = useAppSelector((s) => s.favorites);
-  const [permission, setPermission] = useState<Permission | null>(null);
-  const [message, setMessage] = useState<string | null>(null);
+  const [permission, setPermission] = useState(CHECKING);
+  const checking = useRef(false);
+  const [settingsError, setSettingsError] = useState(false);
   const [category, setCategory] = useState<(typeof CATEGORIES)[number]>('전체');
   const [removed, setRemoved] = useState<Destination | null>(null);
-  useEffect(() => {
-    if (permission !== null) return;
-    let alive = true;
-    async function checkPermission() {
-      try {
-        const result = await Location.getForegroundPermissionsAsync();
-        if (!alive) return;
-        setPermission(result.granted ? { label: '허용됨', tone: 'green', detail: '지도에서 내 위치 안내를 사용할 수 있습니다.' }
-          : result.canAskAgain ? { label: '미허용', tone: 'amber', detail: '지도에서 필요할 때 요청합니다.' }
-          : { label: '거절됨', tone: 'red', detail: '기기 설정에서 변경할 수 있습니다.' });
-      } catch {
-        if (alive) setPermission({ label: '확인 불가', tone: 'neutral', detail: '위치 권한을 확인하지 못했습니다. 다시 시도해 주세요.' });
+  const checkPermission = useCallback(async () => {
+    if (checking.current) return;
+    checking.current = true;
+    setPermission(CHECKING);
+    setSettingsError(false);
+    try {
+      const result = await Location.getForegroundPermissionsAsync();
+      const onDemand = '지도에서 현재 위치 기능을 이용할 때 권한을 요청합니다.';
+      if (result.granted) {
+        setPermission({ label: '허용됨', tone: 'green', detail: '지도에서 현재 위치 안내를 사용할 수 있습니다.' });
+      } else if (result.status === 'undetermined') {
+        setPermission({ label: '미허용', tone: 'amber', detail: onDemand });
+      } else {
+        setPermission({ label: '거절됨', tone: 'red', detail: result.canAskAgain ? onDemand : '현재 위치 안내를 이용하려면 기기 설정에서 위치 권한을 허용해 주세요.' });
       }
+    } catch {
+      setPermission(UNAVAILABLE);
+    } finally {
+      checking.current = false;
     }
+  }, []);
+  useEffect(() => {
+    if (!active) return;
     void checkPermission();
-    return () => { alive = false; };
-  }, [permission]);
-  const permissionStatus = permission ?? CHECKING;
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') void checkPermission();
+    });
+    return () => subscription.remove();
+  }, [active, checkPermission]);
+  async function openSettings() {
+    setSettingsError(false);
+    try { await Linking.openSettings(); }
+    catch { setSettingsError(true); }
+  }
   const favorites = allFavorites.filter((item) => category === '전체' || kindOf(item.kind).label === category);
   const currentProfile = PROFILES.find((profile) => profile.mode === defaultMode) ?? PROFILES[0]!;
   const canUndo = removed && !allFavorites.some((item) => item.key === removed.key);
@@ -56,7 +74,7 @@ export function MeScreen({ active = true, contentMode = 'demo' }: { active?: boo
       <Text accessibilityRole="header" style={s.heroTitle}>{currentProfile.title}</Text>
       <View style={st.summaryMeta}>
         <Text style={st.summaryLabel}>즐겨찾기 <Text style={st.summaryValue}>{allFavorites.length}개</Text></Text>
-        <Text style={st.summaryLabel}>위치 권한 <Text style={st.summaryValue}>{permissionStatus.label}</Text></Text>
+        <Text style={st.summaryLabel}>위치 권한 <Text style={st.summaryValue}>{permission.label}</Text></Text>
       </View>
     </View>
 
@@ -98,16 +116,19 @@ export function MeScreen({ active = true, contentMode = 'demo' }: { active?: boo
     </View>
 
     <View style={st.section}>
-      <SectionHeader title="위치·센서 권한" />
+      <SectionHeader title="위치 권한" />
       <Card style={st.card}>
-        <View style={st.permRow}><Text style={st.rowTitle}>위치 권한</Text><Badge label={permissionStatus.label} tone={permissionStatus.tone} /></View>
-        <View accessibilityLiveRegion="polite"><Caption>{permissionStatus.detail}</Caption></View>
-        <Body>위치는 지도에서 위치 안내를 시작할 때만 요청하며 앱에서 저장하지 않습니다. 앱이 백그라운드로 가면 추적을 멈춥니다.</Body>
+        <View accessibilityLiveRegion="polite" style={st.section}>
+          <Badge label={permission.label} tone={permission.tone} />
+          <Text style={st.secondaryText}>{permission.detail}</Text>
+        </View>
+        <Body>지도에서 현재 위치를 사용하거나 위치 안내를 시작할 때 위치 권한을 요청합니다. 지도에서 읽은 GPS 좌표는 파일에 저장하지 않습니다. 위치 안내 중인 앱을 백그라운드로 보내면 실행 중인 위치 추적을 일시 중지합니다.</Body>
+        <Body>위치 권한 없이도 출발지와 도착지를 직접 선택할 수 있습니다.</Body>
         <ActionRow>
-          <ActionCell><Button compact secondary title="권한 다시 확인" disabled={permission === null} onPress={() => setPermission(null)} /></ActionCell>
-          <ActionCell><Button compact tone="ghost" title="기기 앱 설정 열기" onPress={() => { void Linking.openSettings().catch(() => setMessage('기기 설정을 열지 못했습니다. 휴대전화의 설정 앱에서 권한을 확인해 주세요.')); }} /></ActionCell>
+          <ActionCell><Button compact secondary title="권한 다시 확인" disabled={permission === CHECKING} onPress={() => void checkPermission()} /></ActionCell>
+          <ActionCell><Button compact tone="ghost" title="기기 앱 설정 열기" onPress={() => void openSettings()} /></ActionCell>
         </ActionRow>
-        {message && <Notice>{message}</Notice>}
+        {settingsError && <View accessibilityRole="alert"><Notice>기기 설정을 열지 못했습니다. 휴대전화의 설정 앱에서 권한을 확인해 주세요.</Notice></View>}
       </Card>
     </View>
 
@@ -155,5 +176,4 @@ const st = StyleSheet.create({
   inlineAction: { alignSelf: 'flex-start', maxWidth: '100%' },
   starButton: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: t.color.border, borderRadius: t.radii.button, backgroundColor: t.color.surface },
   star: { color: t.color.primary, fontSize: 24, lineHeight: 30 },
-  permRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: t.space.sm },
 });
