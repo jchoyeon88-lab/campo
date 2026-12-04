@@ -703,6 +703,7 @@ export function MapScreen({ active = true, photoCatalog = EMPTY_PHOTO_CATALOG, p
     </View> : null}
     {data.status === 'error' && <View style={{ gap: 8 }}><Notice>지도를 불러오지 못했습니다. 다시 시도해 주세요.</Notice><Button secondary title="데이터 다시 읽기" onPress={data.reload} /></View>}
     {notices.length > 0 && <View style={{ gap: 6 }}>{notices.map((text, i) => <StatusLine key={i}>{text}</StatusLine>)}</View>}
+    {demo === 'none' && photoNotice && <View accessibilityLiveRegion="polite"><StatusLine>{photoNotice}</StatusLine></View>}
     {indoorControls}
     {scopePlaces.length > 0 && <View style={{ gap: 4 }}>
       <TextButton title={placesOpen ? '장소 목록 닫기' : `이 보기의 장소 ${scopePlaces.length}곳`} disabled={scopePlaces.length === 0} onPress={() => setPlacesOpen((value) => !value)} />
@@ -939,7 +940,7 @@ export function MapScreen({ active = true, photoCatalog = EMPTY_PHOTO_CATALOG, p
         onLongPress={longPress} pressPin={screen === 'pick' || screen === 'nav' ? null : pressPin}
         onCenter={(point) => { mapCenter.current = point; if (mapPick) setPickCenter(point); }}
         highlightBuildings={buildingsTappable} mappedBuildingIds={mappedIds} onBuildingPress={pressBuilding} pickedBuildingId={buildingsTappable ? floorPicker : null}
-        markedBuildingId={search === null && buildingsTappable ? null : searchBuilding}
+        markedBuildingId={buildingsTappable ? searchBuilding : null}
         onPoint={(point) => {
           // Picking moves the map under the fixed centre pin; a tap does not pick.
           if (mapPick || screen === 'nav') return;

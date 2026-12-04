@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { LIVE_ROWS } from './liveRows.mjs';
+import { DEMO_CAMPUS } from '../../src/features/map/demoCampus.ts';
 const root = fileURLToPath(new URL('../../../../', import.meta.url));
 const output = process.env.CAMPO_UI_RESULTS ?? join(tmpdir(), 'campo-a-ui');
 const url = process.env.CAMPO_UI_URL ?? 'http://127.0.0.1:5209/';
@@ -101,7 +102,12 @@ async function scenario(name, run, viewport = { width: 390, height: 844 }, sourc
         await new Promise((resolve) => setTimeout(resolve, 500));
       }
       if (source === 'photo-error' && table === 'campus_photos') { await route.fulfill({ status: 503, body: '{}' }); return; }
-      const rows = source === 'festival-position' && table === 'festival_stalls'
+      const baseMapWithoutIndoors = source === 'outdoor-map' && table === 'campus_map_files'
+        && endpoint.searchParams.get('campus_id') === 'eq.hanyang-seoul';
+      const rows = baseMapWithoutIndoors ? DEMO_CAMPUS.files.map((file) => file.path === 'campus.json'
+        ? { ...file, text: JSON.stringify({ ...JSON.parse(file.text), id: 'hanyang-seoul' }) }
+        : file)
+        : source === 'festival-position' && table === 'festival_stalls'
         ? LIVE_ROWS[table].map((row) => ({ ...row, node_id: 'n_out_55bcp5', map_number: 7, area_label: '검사 구역' }))
         : source === 'event-links' && table === 'school_events'
         ? [{ ...LIVE_ROWS.school_events[0], link_url: 'https://example.test/official-event', node_id: 'n_out_55bcp5' },
@@ -852,6 +858,7 @@ try {
     await absent(button(p, '고사장 상세 보기'));
   }, undefined, 'empty');
   await scenario('failed public reads show explicit demo fallback and remain retryable', async (p) => {
+    await text(p, '사진 서버에 연결하지 못했습니다').waitFor();
     await tab(p, '논술').click();
     await text(p, '예시 정보 안내').waitFor(); await text(p, '가상 인문계열 오전').waitFor();
     const notice = p.getByText(/서버에 연결하지 못해 예시 정보를 표시합니다/);
@@ -1029,7 +1036,7 @@ try {
   await scenario('buildings: no switch; mapped buildings are tappable on the plain map, not while picking a point or navigating', async (p) => {
     await useDemo(p, '실내·계단·엘리베이터 시험');
     assert.equal(await toggle(p).count(), 0); await text(p, '검사 건물 강조 3곳').waitFor();
-    await text(p, '파란 테두리 건물을 누르면 층을 골라 실내를 볼 수 있어요.').waitFor();
+    assert.equal(await button(p, '건물 목록').isEnabled(), true);
     assert.equal(await button(p, /^검사 건물 누르기:/).count(), 3);
     // Picking a point on the map: buildings neither highlight nor take taps.
     await button(p, '길찾기').click(); await button(p, /^출발:/).click(); await button(p, '지도에서 출발 선택').click(); await text(p, '지도를 움직여 위치를 지정하세요').waitFor();
@@ -1073,10 +1080,11 @@ try {
     // No floor chip is current when the floor is unknown.
     await isSelected(button(p, 'B동 1층'), false); await isSelected(button(p, 'B동 2층'), false);
   }, undefined, null, 'fixture=edge');
-  await scenario('real data without indoor buildings: the sheet explains and the building list stays disabled', async (p) => {
+  await scenario('server campus without indoor buildings explains the missing data and hides the building list', async (p) => {
     await text(p, '등록된 실내 건물·층 데이터가 없습니다').waitFor(); await text(p, '검사 건물 강조 0곳').waitFor();
-    assert.equal(await button(p, '건물 목록').isDisabled(), true); await absent(button(p, /^검사 건물 누르기:/));
-  });
+    await absent(button(p, '건물 목록')); await absent(button(p, /^검사 건물 누르기:/));
+    await absent(text(p, '오프라인 지도 사용 중'));
+  }, undefined, 'outdoor-map');
 
   /* ---------- 4. Nearest restroom ---------- */
   const restroomRows = (p) => searchSheet(p).getByRole('button', { name: /^A동 4층 .*화장실, / });
