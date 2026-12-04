@@ -74,6 +74,7 @@ async function scenario(name, run, viewport = { width: 390, height: 844 }, sourc
   if (only && !only.test(name)) return;
   const page = await browser.newPage({ viewport });
   const errors = [];
+  let recovering = false;
   page.on('pageerror', (error) => errors.push(error.message));
   page.setDefaultTimeout(7000);
   try {
@@ -83,12 +84,19 @@ async function scenario(name, run, viewport = { width: 390, height: 844 }, sourc
       assert.equal(request.method(), 'GET');
       const endpoint = new URL(request.url());
       const table = endpoint.pathname.split('/').at(-1);
-      assert.ok(Object.hasOwn(LIVE_ROWS, table));
-      if (table !== 'festival_days' && table !== 'campus_photos') assert.equal(endpoint.searchParams.get('is_published'), 'eq.true');
+      assert.ok(Object.hasOwn(LIVE_ROWS, table), `unexpected public table: ${table}`);
+      if (!['festival_days', 'campus_photos', 'campus_map_files'].includes(table)) assert.equal(endpoint.searchParams.get('is_published'), 'eq.true');
       if (table === 'campus_photos') assert.equal(endpoint.searchParams.get('campus_id'), 'eq.hanyang-seoul');
+      if (table === 'campus_map_files') assert.match(endpoint.searchParams.get('campus_id'), /^eq\.hanyang-seoul(?:-festival)?$/);
       if (source === 'offline') { await route.abort('failed'); return; }
+      if (source === 'recovering' && table === 'festival_days') {
+        if (!recovering) { recovering = true; await route.abort('failed'); return; }
+        await new Promise((resolve) => setTimeout(resolve, 500));
+      }
       if (source === 'photo-error' && table === 'campus_photos') { await route.fulfill({ status: 503, body: '{}' }); return; }
-      const rows = source === 'empty' ? [] : source === 'bad-node' && table === 'essay_sessions'
+      const rows = source === 'festival-position' && table === 'festival_stalls'
+        ? LIVE_ROWS[table].map((row) => ({ ...row, node_id: 'n_out_55bcp5', map_number: 7, area_label: '검사 구역' }))
+        : source === 'empty' ? [] : source === 'bad-node' && table === 'essay_sessions'
         ? LIVE_ROWS[table].map((row) => ({ ...row, destination_node_id: 'missing-campus-node' })) : LIVE_ROWS[table];
       await route.fulfill({ status: 200, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' }, body: JSON.stringify(rows) });
     });
@@ -99,8 +107,10 @@ async function scenario(name, run, viewport = { width: 390, height: 844 }, sourc
     assert.deepEqual(errors, []);
     results.push({ name, passed: true }); console.log('PASS', name);
   } catch (error) {
-    await page.screenshot({ path: join(output, 'failure.png') }).catch(() => {});
-    results.push({ name, passed: false, error: String(error) }); throw error;
+    await page.screenshot({ path: join(output, `failure-${results.length + 1}.png`) }).catch(() => {});
+    results.push({ name, passed: false, error: String(error) });
+    console.error('FAIL', name, String(error));
+    process.exitCode = 1;
   } finally { await page.close(); }
 }
 /** The real CampusMap over the fake MapLibre (campusMap.html): marker layout and re-render work per region event. */
@@ -117,8 +127,10 @@ async function markerScenario(name, run) {
     assert.deepEqual(errors, []);
     results.push({ name, passed: true }); console.log('PASS', name);
   } catch (error) {
-    await page.screenshot({ path: join(output, 'failure.png') }).catch(() => {});
-    results.push({ name, passed: false, error: String(error) }); throw error;
+    await page.screenshot({ path: join(output, `failure-${results.length + 1}.png`) }).catch(() => {});
+    results.push({ name, passed: false, error: String(error) });
+    console.error('FAIL', name, String(error));
+    process.exitCode = 1;
   } finally { await page.close(); }
 }
 /** The real CampusMap over the fake MapLibre style stack (layerOrder.html): the native draw order after each prop change. */
@@ -135,7 +147,9 @@ async function layerScenario(name, run) {
     assert.deepEqual(errors, []);
     results.push({ name, passed: true }); console.log('PASS', name);
   } catch (error) {
-    results.push({ name, passed: false, error: String(error) }); throw error;
+    results.push({ name, passed: false, error: String(error) });
+    console.error('FAIL', name, String(error));
+    process.exitCode = 1;
   } finally { await page.close(); }
 }
 /**
@@ -175,8 +189,10 @@ async function boothSheetScenario(name, run) {
     assert.deepEqual(errors, []);
     results.push({ name, passed: true }); console.log('PASS', name);
   } catch (error) {
-    await page.screenshot({ path: join(output, 'failure.png') }).catch(() => {});
-    results.push({ name, passed: false, error: String(error) }); throw error;
+    await page.screenshot({ path: join(output, `failure-${results.length + 1}.png`) }).catch(() => {});
+    results.push({ name, passed: false, error: String(error) });
+    console.error('FAIL', name, String(error));
+    process.exitCode = 1;
   } finally { await page.close(); }
 }
 async function handoffSearch(page, expected) {
@@ -228,6 +244,106 @@ try {
     }
     await tab(p, '내정보').click(); await button(p, '부스').click(); await text(p, '자취:ON').waitFor();
   });
+  await scenario('festival map bounds, numbered pin, empty filters, date summary and favorite removal', async (p) => {
+    await tab(p, '축제').click();
+    await text(p, '16:00–22:00').waitFor();
+    await button(p, '부스').click();
+    const mini = p.getByLabel('부스 배치도 미니 지도', { exact: true });
+    const row = button(p, '부스 상세 보기');
+    const map = await mini.boundingBox();
+    const list = await row.boundingBox();
+    assert.ok(map.width > 240 && map.height >= 200 && list.y > map.y + map.height);
+    const query = p.getByRole('textbox', { name: '축제 부스 검색' });
+    await query.fill('검사 구역');
+    await button(p, '검사 지점: 7번 검사 서버 부스').click();
+    await p.getByLabel('부스 위치 미니 지도', { exact: true }).scrollIntoViewIfNeeded();
+    await button(p, '즐겨찾기 추가').click();
+    await text(p, '내정보의 즐겨찾기에 저장했습니다.').waitFor();
+    await button(p, '즐겨찾기 해제').click();
+    await text(p, '즐겨찾기를 해제했습니다.').waitFor();
+    await button(p, '← 부스 목록으로').click();
+    assert.equal(await query.inputValue(), '검사 구역');
+    await query.fill('찾을 수 없는 검색어');
+    await text(p, '조건에 맞는 부스가 없습니다').waitFor();
+    await absent(button(p, '검사 지점: 7번 검사 서버 부스'));
+    assert.equal(await row.count(), 0);
+    assert.equal((await mini.boundingBox()).height, map.height);
+    await button(p, '검색 및 필터 초기화').click();
+    assert.equal(await query.inputValue(), '');
+    assert.equal(await row.count(), 1);
+  }, { width: 320, height: 568 }, 'festival-position');
+  await scenario('festival search handoff returns to its detail and clears origin on a manual map tab press', async (p) => {
+    await tab(p, '축제').click();
+    await button(p, 'DAY 2 · 10/2(금)').click();
+    await button(p, '부스').first().click();
+    const query = p.getByRole('textbox', { name: '축제 부스 검색' });
+    await query.fill('자취 시뮬레이터');
+    await button(p, '부스 상세 보기').click();
+    await text(p, '지도 위치가 아직 등록되지 않았습니다.').waitFor();
+    await button(p, '여기까지 길찾기').click();
+    await searchBox(p).waitFor();
+    assert.equal(await back(p), true);
+    await selected(p, '지도·길찾기');
+    assert.equal(await back(p), true);
+    await selected(p, '지도·길찾기');
+    assert.equal(await back(p), true);
+    await selected(p, '축제');
+    await button(p, '← 부스 목록으로').waitFor();
+    await button(p, '← 부스 목록으로').click();
+    assert.equal(await query.inputValue(), '자취 시뮬레이터');
+    await isSelected(button(p, 'DAY 2 · 10/2(금)'));
+    await button(p, '부스 상세 보기').click();
+    await button(p, '여기까지 길찾기').click();
+    await searchBox(p).waitFor();
+    await tab(p, '지도·길찾기').click();
+    assert.equal(await back(p), true);
+    assert.equal(await back(p), true);
+    assert.equal(await back(p), false);
+    await selected(p, '지도·길찾기');
+  });
+  await scenario('festival notice reload and traffic, wristband and safety disclosures', async (p) => {
+    await tab(p, '축제').click();
+    await text(p, '예시 정보 안내').waitFor();
+    assert.equal(await p.getByText(/서버에 연결하지 못해 예시 정보를 표시하고 있습니다/).filter({ visible: true }).count(), 1);
+    await button(p, '다시 불러오기').click();
+    await button(p, '다시 불러오기').waitFor();
+    const traffic = button(p, /17시 이후 성동 03-2번 버스 회차 지점 변경/);
+    assert.equal(await traffic.getAttribute('aria-expanded'), 'false');
+    await traffic.click();
+    await text(p, '한양대학교 응급의료센터 부근에서 회차').waitFor();
+    await traffic.click();
+    await absent(text(p, '한양대학교 응급의료센터 부근에서 회차'));
+    await button(p, '이용안내').click();
+    await button(p, '팔찌 부스 정보 보기').click();
+    await text(p, '지도에 등록된 부스 위치가 없습니다.').waitFor();
+    await button(p, '← 이용 안내로').click();
+    await button(p, /안전사고·비상 대피 요령 접기/).click();
+    await button(p, /안전사고·비상 대피 요령 펼치기/).waitFor();
+  });
+  await scenario('festival retry indicates progress and removes the fallback notice after recovery', async (p) => {
+    await tab(p, '축제').click();
+    await text(p, '예시 정보 안내').waitFor();
+    await button(p, '다시 불러오기').click();
+    const inProgress = button(p, '불러오는 중…');
+    await inProgress.waitFor();
+    assert.equal(await inProgress.isDisabled(), true);
+    await text(p, '검사 서버 축제').waitFor();
+    await absent(text(p, '예시 정보 안내'));
+    await absent(inProgress);
+  }, undefined, 'recovering');
+  await scenario('essay and school event details survive the map back stack', async (p) => {
+    for (const [name, open] of [['논술', '고사장 상세 보기'], ['학교행사', '행사 상세 보기']]) {
+      await tab(p, name).click();
+      await button(p, open).first().click();
+      await button(p, '여기까지 길찾기').click();
+      await searchBox(p).waitFor();
+      assert.equal(await back(p), true);
+      assert.equal(await back(p), true);
+      await button(p, `← ${name} 화면으로`).click();
+      await selected(p, name);
+      await button(p, '여기까지 길찾기').waitFor();
+    }
+  }, undefined, 'live');
   await scenario('event category and search, detail, route and favorite handoff', async (p) => {
     await p.clock.setFixedTime(new Date('2026-11-26T12:00:00+09:00'));
     await tab(p, '학교행사').click(); await text(p, '고정 · 가상 행사 운영 안내').waitFor(); await button(p, '다가오는 행사').click(); await button(p, '강연').click();
@@ -421,7 +537,8 @@ try {
     await tab(p, '논술').click(); await text(p, '검사 서버 논술').waitFor(); await text(p, '서버 공개 데이터를 표시합니다').waitFor();
     assert.equal(await text(p, '차기 시즌 프로토타입').count(), 0);
     await button(p, '고사장 상세 보기').click(); await handoffSearch(p, '검사 고사관 101호');
-    await tab(p, '축제').click(); await text(p, '검사 서버 출연진').waitFor(); await text(p, '검사 서버 부스').waitFor();
+    await tab(p, '축제').click(); await text(p, '검사 서버 출연진').waitFor(); await absent(text(p, '예시 정보 안내'));
+    await button(p, '부스').click(); await text(p, '검사 서버 부스').waitFor();
     await button(p, '부스 상세 보기').click(); await handoffSearch(p, '검사 축제관');
     await tab(p, '학교행사').click(); await text(p, '검사 서버 행사').waitFor(); await button(p, '행사 상세 보기').click(); await handoffSearch(p, '검사 행사관');
     await tab(p, '내정보').click(); await text(p, '콘텐츠는 서버 공개 데이터입니다').waitFor();
@@ -996,6 +1113,18 @@ try {
         assert.ok(metrics.bodyHeight <= size.height + 1, JSON.stringify(metrics));
         assert.equal(metrics.tabs.length, 5);
         for (const rect of metrics.tabs) { assert.ok(rect.width >= 44 && rect.height >= 44, JSON.stringify(rect)); assert.ok(rect.x >= -1 && rect.x + rect.width <= size.width + 1 && rect.y + rect.height <= size.height + 1, JSON.stringify(rect)); }
+        if (name === '축제') {
+          await button(p, 'DAY 2 · 10/2(금)').click();
+          const hours = exactText(p, '10:00 ~ 20:00').first();
+          await hours.waitFor();
+          const hourBox = await hours.boundingBox();
+          assert.ok(hourBox.width > 100 && hourBox.x + hourBox.width <= size.width);
+          assert.equal(await hours.evaluate((el) => el.scrollWidth <= el.clientWidth + 1), true);
+          await button(p, '부스').first().click();
+          const map = p.getByLabel('부스 배치도 미니 지도', { exact: true });
+          const box = await map.boundingBox();
+          assert.ok(box.height >= 200 && box.x + box.width <= size.width);
+        }
         await p.screenshot({ path: join(output, `${size.width}-${size.height}-${size.fontScale ?? 1}-tab-${i++}.png`) });
       }
     }, size);
