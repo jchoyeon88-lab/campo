@@ -3,12 +3,12 @@ import { Button } from '../../ui/kit.tsx';
 import { theme as t } from '../../ui/theme.ts';
 import type { AppContentState } from './useAppContent.ts';
 
-export interface SourceProps { sourceMode?: AppContentState['mode']; sourceNotice?: string | null; onReload?: (() => void) | undefined }
+export interface SourceProps { sourceMode?: AppContentState['mode']; sourceNotice?: string | null; onReload?: (() => void) | undefined; reloading?: boolean }
 
-export function SourceNotice({ sourceMode = 'demo', sourceNotice, onReload, demoText }: SourceProps & { demoText: string }) {
+export function SourceNotice({ sourceMode = 'demo', sourceNotice, onReload, reloading = false, demoText, showDemoDetail = true }: SourceProps & { demoText: string; showDemoDetail?: boolean }) {
   const demo = sourceMode === 'demo';
   const text = demo ? demoText : sourceNotice;
-  const detail = demo && sourceNotice !== text ? sourceNotice : null;
+  const detail = demo && showDemoDetail && sourceNotice !== text ? sourceNotice : null;
   if (!text && !detail) return null;
 
   return <View style={[st.banner, demo && st.demo]}>
@@ -17,7 +17,8 @@ export function SourceNotice({ sourceMode = 'demo', sourceNotice, onReload, demo
       {text ? <Text style={st.body}>{text}</Text> : null}
       {detail ? <Text style={[st.body, st.detail]}>{detail}</Text> : null}
     </View>
-    {sourceNotice && onReload && <Button compact secondary title="다시 불러오기" onPress={onReload} />}
+    {(demo || sourceNotice) && onReload && <Button compact secondary disabled={reloading}
+      title={reloading ? '불러오는 중…' : '다시 불러오기'} onPress={onReload} />}
   </View>;
 }
 

@@ -32,7 +32,7 @@ const ITEM_GLYPH: Record<string, string> = { 카메라: '📷', 유리병: '🍾
 
 export type FestivalView = (typeof VIEWS)[number];
 /** `initialView`/`initialDayId` open a given section (deep links, tests); the user can switch freely afterwards. */
-export function FestivalScreen({ data, active = true, sourceMode = 'demo', sourceNotice = null, onReload, initialView = '타임테이블', initialDayId }: { data: ContentData; active?: boolean; initialView?: FestivalView; initialDayId?: string } & SourceProps) {
+export function FestivalScreen({ data, active = true, sourceMode = 'demo', sourceNotice = null, onReload, reloading = false, initialView = '타임테이블', initialDayId }: { data: ContentData; active?: boolean; initialView?: FestivalView; initialDayId?: string } & SourceProps) {
   const { dispatch } = useAppActions();
   const demo = sourceMode === 'demo';
   const festival = data.festivals[0];
@@ -57,7 +57,7 @@ export function FestivalScreen({ data, active = true, sourceMode = 'demo', sourc
   const pickDay = (id: string) => { setDayId(id); setSelectedId(null); setArea('전체'); };
 
   return <Page resetKey={`${active}:${selectedId}:${view}`} eyebrow="FESTIVAL" title="축제" subtitle={festival ? `${shortDate(festival.startsOn)} – ${shortDate(festival.endsOn)} · 한양대학교 서울캠퍼스` : '공개된 축제가 없습니다.'}>
-    <SourceNotice sourceMode={sourceMode} sourceNotice={sourceNotice} onReload={onReload} demoText={CONTENT_NOTICE} />
+    <SourceNotice sourceMode={sourceMode} sourceNotice={sourceNotice} onReload={onReload} reloading={reloading} showDemoDetail={false} demoText={CONTENT_NOTICE} />
     {!festival ? <Empty message="공개된 축제 정보가 없습니다." /> : selected ? <StallDetail stall={selected} demo={demo} onBack={() => setSelectedId(null)} onFlow={(flow) => dispatch({ type: 'navigate', destination: flowDestination(selected, flow, demo) })} /> : <>
       <Hero eyebrow={currentDay ? dayLabel(currentDay, days.indexOf(currentDay)) : null} title={festival.name} subtitle={festival.summary}>
         <HeroStats>
