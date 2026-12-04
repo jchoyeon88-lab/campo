@@ -17,7 +17,10 @@ vi.mock('react-native', async () => {
     View: box, Text: box, ScrollView: box, KeyboardAvoidingView: box,
     Pressable: ({ children, accessibilityLabel, onPress }: { children?: ReactNode; accessibilityLabel?: string; onPress?: () => void }) => {
       const title = (children as { props?: { children?: unknown } } | undefined)?.props?.children;
-      if (typeof title === 'string' && onPress) pressHandlers.set(title, onPress);
+      if (onPress) {
+        if (typeof title === 'string') pressHandlers.set(title, onPress);
+        if (accessibilityLabel) pressHandlers.set(accessibilityLabel, onPress);
+      }
       return createElement('div', { 'data-label': accessibilityLabel }, children);
     },
     TextInput: ({ placeholder }: { placeholder?: string }) => createElement('input', { placeholder }),
@@ -151,7 +154,7 @@ describe('A screen rendering with mocked native views (not device tests)', () =>
     expect(TERMS_URL).toBe('https://stew0927-kr.github.io/campo-legal/terms.html');
     expect(CONTACT_EMAIL).toBe('campo@gmail.com');
     const open = vi.mocked(Linking.openURL);
-    for (const [title, url] of [['개인정보 처리방침', PRIVACY_URL], ['이용약관', TERMS_URL], ['문의처', 'mailto:campo@gmail.com']] as const) {
+    for (const [title, url] of [['개인정보 처리방침 · 외부 링크 열기', PRIVACY_URL], ['이용약관 · 외부 링크 열기', TERMS_URL], ['문의처 campo@gmail.com', 'mailto:campo@gmail.com']] as const) {
       open.mockClear();
       pressHandlers.get(title)?.();
       expect(open).toHaveBeenCalledWith(url);
