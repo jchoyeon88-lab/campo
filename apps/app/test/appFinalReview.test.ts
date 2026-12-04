@@ -41,7 +41,8 @@ describe('screen search and filter behavior', () => {
   });
   it('navigates every tab and clears stale estimates when walking preferences change', () => {
     for (const tab of TABS) expect(appReducer(INITIAL_STATE, { type: 'tab', tab }).tab).toBe(tab);
-    let state = appReducer(INITIAL_STATE, { type: 'estimate', nodeId: 'room', timeSec: 120 });
+    let state = appReducer(INITIAL_STATE, { type: 'estimate', campus: 'base', nodeId: 'room', timeSec: 120 });
+    expect(state.lastEstimate).toEqual({ campus: 'base', nodeId: 'room', timeSec: 120 });
     state = appReducer(state, { type: 'mode', mode: 'wheelchair' });
     expect(state.lastEstimate).toBeNull(); expect(state.defaultMode).toBe('wheelchair');
   });
