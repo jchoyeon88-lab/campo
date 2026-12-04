@@ -38,7 +38,20 @@ export function Text(p: Props) {
   const style = css(p.style);
   return <span {...aria(p)} style={{ display: 'block', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', ...style, fontSize: Number(style.fontSize ?? 14) * scale, lineHeight: typeof style.lineHeight === 'number' ? `${style.lineHeight * scale}px` : 'normal' }}>{p.children}</span>;
 }
-export function Pressable(p: Props) { return <button type="button" {...aria(p)} disabled={p.disabled} onClick={p.onPress} style={{ display: 'flex', flexDirection: 'column', flexShrink: 0, position: 'relative', border: 0, color: 'inherit', background: 'transparent', textAlign: 'inherit', pointerEvents: 'auto', ...css(p.style) }}>{p.children}</button>; }
+export function Pressable(p: Props) {
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const longPressed = useRef(false);
+  const cancel = () => { clearTimeout(timer.current); timer.current = undefined; };
+  useEffect(() => () => clearTimeout(timer.current), []);
+  return <button type="button" {...aria(p)} disabled={p.disabled}
+    onPointerDown={() => {
+      longPressed.current = false;
+      if (p.onLongPress) timer.current = setTimeout(() => { longPressed.current = true; p.onLongPress(); }, p.delayLongPress ?? 500);
+    }}
+    onPointerUp={cancel} onPointerLeave={cancel} onPointerCancel={cancel}
+    onClick={() => { if (!longPressed.current) p.onPress?.(); longPressed.current = false; }}
+    style={{ display: 'flex', flexDirection: 'column', flexShrink: 0, position: 'relative', border: 0, color: 'inherit', background: 'transparent', textAlign: 'inherit', pointerEvents: 'auto', ...css(p.style) }}>{typeof p.children === 'function' ? p.children({ pressed: false }) : p.children}</button>;
+}
 export function TextInput(p: Props) { return <input {...aria(p)} placeholder={p.placeholder} value={p.value ?? ''} onChange={(event) => p.onChangeText?.(event.target.value)} autoFocus={p.autoFocus} style={{ ...css(p.style), flexShrink: 0, maxWidth: '100%' }} />; }
 export const ScrollView = forwardRef<any, Props>(function ScrollView(p, ref) {
   const scroll = useRef<HTMLDivElement>(null);
@@ -81,9 +94,11 @@ class AnimatedValue {
 class AnimatedDegrees { constructor(public source: AnimatedValue) {} }
 const resolve = (v: any): any => v instanceof AnimatedValue ? v.v : v instanceof AnimatedDegrees ? `${v.source.v}deg` : Array.isArray(v) ? v.map(resolve) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, resolve(x)])) : v;
 const plain = (style: any): any => resolve(style);
+const finishAnimation = (value: AnimatedValue, config: { toValue: number }) => ({ start: (done?: (r: { finished: boolean }) => void) => { value.setValue(config.toValue); done?.({ finished: true }); } });
 export const Animated = {
   View: (p: Props) => View({ ...p, style: plain(p.style) }),
   Value: AnimatedValue,
-  spring: (value: AnimatedValue, config: { toValue: number }) => ({ start: (done?: (r: { finished: boolean }) => void) => { value.setValue(config.toValue); done?.({ finished: true }); } }),
+  spring: finishAnimation,
+  timing: finishAnimation,
 };
 export const PanResponder = { create: () => ({ panHandlers: {} }) };

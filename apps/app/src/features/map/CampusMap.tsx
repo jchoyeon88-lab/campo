@@ -21,7 +21,7 @@ import { buildingNameFeatures, nameBuckets, NAME_LAYOUT, NAME_PAINT } from './bu
 import { navCamera, NAV_PITCH_DEG } from './navModel.ts';
 import { stack3d, STACK_EDGE_COLOR, STACK_FLOOR_COLOR, STACK_PITCH_DEG } from './stack3d.ts';
 import { FacilityIcon, MapLabel } from './MapGlyphs.tsx';
-import { theme as t } from '../../ui/theme.ts';
+import { floating, theme as t } from '../../ui/theme.ts';
 import { WAY_WIDTH } from '../../map/wayWidth.ts';
 export { WAY_WIDTH };
 /** 건물 이름 레이어(줌 단계마다 하나, 데이터에 따라 생기고 없어진다)는 늘 마운트된 장소 점 레이어 바로 아래에 끼운다. */
@@ -65,7 +65,7 @@ type ViewProps = Omit<MapProps, 'fitPadding' | 'photoSpots' | 'stepGroups' | 'on
 };
 /** Region events from the native map, fanned out to the parts that follow the camera without re-rendering the map. */
 interface ViewSink { moving: (view: MapView) => void; settled: (view: MapView) => void }
-const CampusMapView = memo(function CampusMapView({ center, label, route, from, to, places, graph, buildingId, level, position, flow, onPoint, onPlace, focus = null, selected = null, fitPadding,
+const CampusMapView = memo(function CampusMapView({ center, label, route, from, to, places, favoriteIds, graph, buildingId, level, position, flow, onPoint, onPlace, focus = null, selected = null, fitPadding,
   photoSpots, onPhotoSpot, stepGroups, onStepGroup, preview = null, onOpenPreview,
   highlightBuildings = false, mappedBuildingIds = NO_IDS, onBuildingPress, hasBuildingPress, pickedBuildingId = null, markedBuildingId = null, highlight = null, stepFocus = null, onCenter,
   threeD = false, onLongPress, pressPin = null, festival = null, onFestivalGate, onFestivalBooth, hideSelectedPin = false }: ViewProps) {
@@ -95,6 +95,13 @@ const CampusMapView = memo(function CampusMapView({ center, label, route, from, 
   const wayLines = useMemo(() => outdoorLines(graph), [graph]);
   const dots: FeatureCollection<Point> = useMemo(() => ({ type: 'FeatureCollection', features: places.map((place) => ({ type: 'Feature', properties: { id: place.id }, geometry: { type: 'Point', coordinates: [place.lng, place.lat] } })) }), [places]);
   const indoorView = buildingId !== null;
+  // Photo pins retain their own tap target when a saved place is also a photo location.
+  const visibleFavoriteIds = useMemo(() => {
+    if (!favoriteIds?.size || !photoSpots?.length) return favoriteIds;
+    const available = new Set(favoriteIds);
+    for (const spot of photoSpots) available.delete(spot.nodeId);
+    return available;
+  }, [favoriteIds, photoSpots]);
   const facilities = useMemo(() => floorFacilityNodes(graph, buildingId, level), [graph, buildingId, level]);
   const routeNodeIds = route?.nodeIds ?? null;
   // Building names: a native symbol layer (drawn in the map's own frame, so it never trails a pan or zoom), outdoors only.
@@ -333,7 +340,7 @@ const CampusMapView = memo(function CampusMapView({ center, label, route, from, 
         {/* Indoors the facility icons carry the meaning; the dots stay small as tap targets for places the icons leave out. */}
         <Layer id="app-place-dots" type="circle" paint={indoorView ? P.placeDotIndoor : P.placeDotOutdoor} />
       </GeoJSONSource>
-      <MarkerLayer markers={markers} indoorView={indoorView} onPlace={onPlace} sink={markerSink} viewRef={viewRef} />
+      <MarkerLayer markers={markers} indoorView={indoorView} favoriteIds={visibleFavoriteIds} onPlace={onPlace} sink={markerSink} viewRef={viewRef} />
       {stepGroups.length === 0 && photoSpots.map((spot, i) => <PhotoPinMarker key={`spot:${spot.nodeId}`} id={`photo-pin:spot:${spot.nodeId}`} lngLat={spot.lngLat} index={i} count={spot.count} label={`사진 지점, 사진 ${spot.count}장. 눌러서 로드뷰 보기`} onOpen={openSpot} onTouch={markPinTouch} />)}
       {stepGroups.map((group, i) => <PhotoPinMarker key={`group:${group.key}`} id={`photo-pin:group:${group.key}`} lngLat={group.lngLat} index={i} count={group.entries.length}
         label={group.entries.length > 1 ? `경로 사진, ${group.entries.map((e) => e.label).join(' / ')}. 눌러서 고르기` : `경로 사진, ${group.entries[0]?.label ?? ''}. 눌러서 로드뷰 보기`} onOpen={openGroup} onTouch={markPinTouch} />)}
@@ -370,8 +377,8 @@ const NO_IDS: readonly string[] = [];
  * yields to the next gesture frame. Mid-gesture layouts are throttled (MOVING_LAYOUT_MS) and skipped while nothing moved
  * enough; when the map settles the exact layout is applied at once.
  */
-const MarkerLayer = memo(function MarkerLayer({ markers, indoorView, onPlace, sink, viewRef }: {
-  markers: readonly MapMarker[]; indoorView: boolean; onPlace: (place: CampusPlace) => void;
+const MarkerLayer = memo(function MarkerLayer({ markers, indoorView, favoriteIds, onPlace, sink, viewRef }: {
+  markers: readonly MapMarker[]; indoorView: boolean; favoriteIds?: ReadonlySet<string> | undefined; onPlace: (place: CampusPlace) => void;
   sink: { current: ViewSink | null }; viewRef: { current: MapView };
 }) {
   const scheduler = useRef<DeclutterScheduler | null>(null);
@@ -405,10 +412,12 @@ const MarkerLayer = memo(function MarkerLayer({ markers, indoorView, onPlace, si
     if (viewRef.current.width > 0) apply(s.settle(viewRef.current, Date.now()), true);
     return () => { sink.current = null; clear(); };
   }, [sink, viewRef, apply]);
-  const icons = useMemo(() => (indoorView ? placed.filter((p) => p.marker.tone === 'normal').map((p) => p.marker) : []), [placed, indoorView]);
+  const icons = useMemo(() => placed
+    .filter(({ marker }) => marker.tone === 'normal' && (indoorView || favoriteIds?.has(marker.id)))
+    .map(({ marker }) => marker), [placed, indoorView, favoriteIds]);
   const labels = useMemo(() => placed.filter((p) => p.label && p.marker.name).map((p) => p.marker), [placed]);
   return <>
-    {icons.map((marker) => <FacilityMarker key={`icon:${marker.id}`} marker={marker} onPlace={onPlace} />)}
+    {icons.map((marker) => <FacilityMarker key={`icon:${marker.id}`} marker={marker} onPlace={onPlace} saved={favoriteIds?.has(marker.id)} />)}
     {labels.map((marker) => <LabelMarker key={`label:${marker.id}`} marker={marker} />)}
   </>;
 });
@@ -434,8 +443,8 @@ const PLACE_DOT_OUTDOOR_RADIUS = 3.75;
 /** Tap area around a place dot: the library default 44 x 44 px square, kept explicit so shrinking the drawn dot never shrinks it. */
 const PLACE_DOT_HITBOX = { top: 22, right: 22, bottom: 22, left: 22 };
 const P = {
-  plazaFill: { 'fill-color': '#E2E6EB', 'fill-opacity': 1 }, plazaLine: { 'line-color': '#CFD6DF', 'line-width': 0.8 },
-  walk: { 'line-color': '#DCE1E7', 'line-width': WAY_WIDTH }, ramp: { 'line-color': '#C7DDD1', 'line-width': WAY_WIDTH }, stairs: { 'line-color': '#E1D0BA', 'line-width': WAY_WIDTH },
+  plazaFill: { 'fill-color': '#E0E7EE', 'fill-opacity': 1 }, plazaLine: { 'line-color': '#CFD6DF', 'line-width': 0.8 },
+  walk: { 'line-color': '#CAD4DF', 'line-width': WAY_WIDTH }, ramp: { 'line-color': '#C7DDD1', 'line-width': WAY_WIDTH }, stairs: { 'line-color': '#E1D0BA', 'line-width': WAY_WIDTH },
   stairTicks: { 'line-color': '#B89E7E', 'line-width': ['interpolate', ['linear'], ['zoom'], 15, 1, 19, 2.2], 'line-dasharray': [1.2, 1.8] },
   // Mapped buildings: nothing drawn by default (a 0.01 fill keeps them tappable); the one whose floor picker is open: strong.
   mappedFill: { 'fill-color': t.color.primary, 'fill-opacity': ['case', ['get', 'current'], 0, ['get', 'picked'], 0.28, 0.01] },
@@ -464,7 +473,7 @@ const P = {
 } satisfies Record<string, LinePaint | FillPaint | CirclePaint | ExtrusionPaint>;
 /** The indoor veil covers the whole camera range (the camera cannot leave CAMPUS_MAX_BOUNDS), with a margin. */
 const MASK_BOUNDS: [number, number, number, number] = [CAMPUS_MAX_BOUNDS[0] - 0.05, CAMPUS_MAX_BOUNDS[1] - 0.05, CAMPUS_MAX_BOUNDS[2] + 0.05, CAMPUS_MAX_BOUNDS[3] + 0.05];
-const COMPASS = 44;
+const COMPASS = 48;
 
 /**
  * Bottom-left compass above the attribution. The needle follows the map's bearing while it moves and at rest
@@ -537,11 +546,11 @@ const PhotoPinMarker = memo(function PhotoPinMarker({ id, lngLat, index, count, 
  * One facility icon centred on its coordinate. Registered places are tappable (44pt hit area); bare stairs/lifts are not.
  * Memoised on the marker object (stable while the marker list is), so a pan that keeps an icon does not rebuild it.
  */
-const FacilityMarker = memo(function FacilityMarker({ marker, onPlace }: { marker: MapMarker; onPlace: (place: CampusPlace) => void }) {
+const FacilityMarker = memo(function FacilityMarker({ marker, onPlace, saved }: { marker: MapMarker; saved?: boolean | undefined; onPlace: (place: CampusPlace) => void }) {
   const place = marker.place;
   const kind = MARKER_KIND_LABEL[marker.kind];
   return <SafeMarker id={`facility:${marker.id}`} lngLat={validLngLat(marker.lng, marker.lat)} anchor="center">
-    {place ? <Pressable accessibilityRole="button" accessibilityLabel={`${place.name}, ${kind}`} hitSlop={11} onPress={() => onPlace(place)}><FacilityIcon kind={marker.kind} /></Pressable>
+    {place ? <Pressable accessibilityRole="button" accessibilityLabel={`${place.name}, ${kind}${saved ? ", 즐겨찾기에 저장됨" : ""}`} hitSlop={11} onPress={() => onPlace(place)}>{saved ? <View style={styles.favoritePin}><Text style={styles.favoriteStar}>★</Text></View> : <FacilityIcon kind={marker.kind} />}</Pressable>
       : <View accessible accessibilityLabel={kind}><FacilityIcon kind={marker.kind} /></View>}
   </SafeMarker>;
 });
@@ -640,7 +649,9 @@ const styles = StyleSheet.create({
   pressPinTip: { width: 0, height: 0, marginTop: -2, borderLeftWidth: 6, borderRightWidth: 6, borderTopWidth: 10, borderLeftColor: 'transparent', borderRightColor: 'transparent', borderTopColor: '#142A44' },
   current: { width: 20, height: 20, borderRadius: 10, backgroundColor: '#1F5EFF', borderWidth: 4, borderColor: 'white', elevation: 4 },
   // Clear of the compass at the bottom left.
-  compass: { position: 'absolute', left: 8, bottom: ATTRIBUTION_BOTTOM + 24, width: COMPASS, height: COMPASS, borderRadius: COMPASS / 2, backgroundColor: 'white', borderWidth: 1, borderColor: '#D5DCE5', alignItems: 'center', justifyContent: 'center', elevation: 4, shadowColor: '#0B1F3A', shadowOpacity: 0.18, shadowRadius: 3, shadowOffset: { width: 0, height: 1 } },
+  favoritePin: { width: 26, height: 26, borderRadius: 13, alignItems: 'center', justifyContent: 'center', backgroundColor: t.tone.amber.bg, borderWidth: 1, borderColor: t.tone.amber.fg },
+  favoriteStar: { color: t.tone.amber.fg, fontSize: 16, lineHeight: 21 },
+  compass: { position: 'absolute', left: 8, bottom: ATTRIBUTION_BOTTOM + 24, width: COMPASS, height: COMPASS, borderRadius: COMPASS / 2, backgroundColor: 'white', borderWidth: 1, borderColor: '#D5DCE5', alignItems: 'center', justifyContent: 'center', ...floating },
   compassRotated: { borderColor: '#1F5EFF', borderWidth: 2 },
   compassPressed: { backgroundColor: '#EEF3FF' },
   needle: { width: COMPASS - 8, height: COMPASS - 8, alignItems: 'center', justifyContent: 'center' },

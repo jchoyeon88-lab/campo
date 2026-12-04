@@ -1,8 +1,23 @@
+import { StyleSheet, View } from 'react-native';
 import type { Destination } from '../../state/model.ts';
 import { useAppActions, useAppSelector } from '../../state/AppState.tsx';
-import { Button } from '../../ui/kit.tsx';
+import { ActionCell, ActionRow, Button, Caption } from '../../ui/kit.tsx';
+import { theme as t } from '../../ui/theme.ts';
+
 export function DestinationActions({ destination }: { destination: Destination }) {
   const { dispatch } = useAppActions();
   const favorite = useAppSelector((s) => s.favorites.some((item) => item.key === destination.key));
-  return <><Button title="여기까지 길찾기" onPress={() => dispatch({ type: 'navigate', destination })} /><Button secondary title={favorite ? '즐겨찾기 해제' : '즐겨찾기 추가'} onPress={() => dispatch({ type: 'favorite', destination })} /></>;
+  return <View>
+    <ActionRow>
+      <ActionCell><Button title="여기까지 길찾기" onPress={() => dispatch({ type: 'navigate', destination })} /></ActionCell>
+      <ActionCell><Button secondary title={favorite ? '즐겨찾기 해제' : '즐겨찾기 추가'} onPress={() => dispatch({ type: 'favorite', destination })} /></ActionCell>
+    </ActionRow>
+    <View accessibilityLiveRegion="polite" style={favorite && st.status}>
+      {favorite && <Caption>내정보의 즐겨찾기에서 확인하실 수 있습니다.</Caption>}
+    </View>
+  </View>;
 }
+
+const st = StyleSheet.create({
+  status: { marginTop: t.space.sm },
+});

@@ -3,6 +3,9 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 // Use the existing root renderer and React together. This installs nothing and avoids native modules in Node.
 const pressHandlers = vi.hoisted(() => new Map<string, () => void>());
+// The Node renderer substitutes the Expo image and the asset that Metro resolves on Android.
+vi.mock('../src/ui/festivalIcon.ts', () => ({ FESTIVAL_ICON_OFF: { uri: 'festival-test-icon' } }));
+vi.mock('expo-image', () => ({ Image: () => null }));
 vi.mock('react', async () => {
   const { createRequire } = await import('node:module');
   return createRequire(new URL('../../../package.json', import.meta.url))('react');
