@@ -222,7 +222,7 @@ function FlowCard({ flow, onPress }: { flow: FestivalFlowGuide; onPress: () => v
 function StallRow({ stall, hasPosition, onOpen }: { stall: FestivalStall; hasPosition: boolean; onOpen: () => void }) {
   const number = stallNumber(stall);
   const hours = festivalHours(stall.opensAt, stall.closesAt);
-  return <Card raised={false} style={st.stallCard}>
+  return <Card style={st.stallCard}>
     <View style={st.stallHead}>
       <View style={[st.number, { backgroundColor: t.tone[CATEGORY_TONE[stall.category]].bg }]}><Text style={[st.numberText, { color: t.tone[CATEGORY_TONE[stall.category]].fg }]}>{number ?? '·'}</Text></View>
       <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
@@ -233,7 +233,7 @@ function StallRow({ stall, hasPosition, onOpen }: { stall: FestivalStall; hasPos
         {!hasPosition && <Caption>지도 위치 미등록</Caption>}
       </View>
     </View>
-    {stall.description && <Caption>{stall.description}</Caption>}
+    {stall.description && <Text style={st.stallDescription}>{stall.description}</Text>}
     <Button compact secondary title="부스 상세 보기" onPress={onOpen} />
   </Card>;
 }
@@ -273,7 +273,7 @@ function Services({ guide, stalls, hasPosition, onOpen }: { guide: NormalizedGui
   const pending = '아직 공지되지 않았습니다. 학교·축제기획단 공식 안내를 확인해 주세요.';
   return <>
     <SectionHeader title="팔찌 수령" caption="무대 입장 전에 받아 두세요." />
-    {band ? <Card raised={false}>
+    {band ? <Card>
       <View style={st.wrap}>{band.audience && <Badge label={band.audience} tone="blue" solid />}{band.magicPass && <Badge label={`매직패스 · ${band.magicPass}`} tone="green" />}</View>
       {band.locationLabel && <Meta label="수령 위치" value={band.locationLabel} />}
       {band.hours && <Meta label="운영 시간" value={band.hours} />}
@@ -335,6 +335,7 @@ const st = StyleSheet.create({
   rowDivider: { borderTopWidth: 1, borderColor: t.color.divider, paddingTop: 10 },
   flowHead: { flexDirection: 'row', gap: 12, alignItems: 'center' },
   swatch: { width: 6, alignSelf: 'stretch', borderRadius: 3, minHeight: 40 },
+  stallDescription: { fontSize: t.type.small, lineHeight: 19, color: t.color.muted },
   stallCard: { padding: 14, gap: 8 },
   stallHead: { flexDirection: 'row', gap: 12, alignItems: 'flex-start' },
   number: { width: 40, height: 40, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
