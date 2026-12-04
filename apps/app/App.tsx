@@ -3,6 +3,7 @@ import { memo, useCallback, useDeferredValue, useEffect, useState, type ReactNod
 import { BackHandler, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { MapScreen } from './src/features/map/MapScreen.tsx';
+import { deviceDefaultMode } from './src/state/deviceDefaultMode.ts';
 import { deviceFavorites } from './src/state/deviceFavorites.ts';
 import { AppStateProvider, useAppActions, useAppSelector } from './src/state/AppState.tsx';
 import type { Tab } from './src/state/model.ts';
@@ -51,7 +52,7 @@ function AppContent() {
     const back = BackHandler.addEventListener('hardwareBackPress', handleBack);
     return () => back.remove();
   }, [handleBack]);
-  const source = { sourceMode: content.mode, sourceNotice: content.notice, onReload: content.reload } as const;
+  const source = { sourceMode: content.mode, sourceNotice: content.notice, onReload: content.reload, reloading: content.reloading } as const;
   const page = (name: Tab, screen: (active: boolean) => ReactNode) => {
     const active = shownTab === name;
     return <Pane active={active}>{visited.has(name) ? screen(active) : <Loading />}</Pane>;
@@ -66,5 +67,5 @@ function AppContent() {
   </SafeAreaView>;
 }
 export default function App() {
-  return <SafeAreaProvider><AppStateProvider favoritesStorage={deviceFavorites}><StatusBar style="dark" /><AppContent /></AppStateProvider></SafeAreaProvider>;
+  return <SafeAreaProvider><AppStateProvider favoritesStorage={deviceFavorites} defaultModeStorage={deviceDefaultMode}><StatusBar style="dark" /><AppContent /></AppStateProvider></SafeAreaProvider>;
 }

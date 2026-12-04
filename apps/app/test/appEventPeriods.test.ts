@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { eventSections, selectEvents } from '../src/features/content/selectors.ts';
+import { eventStatus, eventTiming } from '../src/features/events/eventTime.ts';
 import { DEMO_CONTENT } from '../src/features/content/mock.ts';
 import { openPublicLink, publicLink } from '../src/ui/external.ts';
 const now = Date.parse('2026-11-20T12:00:00+09:00');
@@ -26,6 +27,14 @@ describe('event periods and source links', () => {
     expect(selectEvents(DEMO_CONTENT, '전체', '', '다가오는 행사', Date.parse('2027-01-01T00:00:00+09:00'))).toEqual([]);
     expect(selectEvents(DEMO_CONTENT, '전체', '', '전체', Date.parse('2027-01-01T00:00:00+09:00'))).toHaveLength(7);
     expect(DEMO_CONTENT.events.some((x) => x.category === '공지' && x.pinned)).toBe(true);
+  });
+  it('formats Seoul midnight, overnight events and all-day dates without manufactured times', () => {
+    const row = { ...DEMO_CONTENT.events[1]!, startsAt: '2026-11-25T15:00:00Z', endsAt: '2026-11-27T01:30:00+09:00' };
+    expect(eventTiming(row)).toBe('2026-11-26 00:00 시작 · 2026-11-27 01:30 종료 (한국시간)');
+    expect(eventTiming({ ...row, allDay: true })).toBe('2026-11-26 ~ 2026-11-27 · 종일 (한국시간)');
+    expect(eventTiming({ ...row, endsAt: null })).toContain('종료 미정');
+    expect(eventStatus({ ...row, endsAt: null }, Date.parse('2026-11-28T00:00:00+09:00'))).toBe('시작 시각 경과');
+    expect(eventStatus({ ...row, pinned: true }, Date.parse('2026-11-28T00:00:00+09:00'))).toBeNull();
   });
   it('opens valid external source URLs and reports failure without inventing an URL', async () => {
     const open = vi.fn(async (_url: string) => undefined);

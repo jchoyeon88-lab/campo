@@ -10,7 +10,7 @@ export function selectEssays(data: ContentData, date: string, query: string) {
     .sort((a, b) => a.startsAt.localeCompare(b.startsAt) || a.sortOrder - b.sortOrder);
 }
 export function selectStalls(data: ContentData, dayId: string | undefined, category: '전체' | StallCategory, query: string) {
-  return data.stalls.filter((row) => row.dayId === dayId && (category === '전체' || category === row.category) && matchesQuery(query, [row.name, row.category, row.buildingCode, row.description]))
+  return data.stalls.filter((row) => row.dayId === dayId && (category === '전체' || category === row.category) && matchesQuery(query, [row.name, row.category, row.areaLabel, row.buildingCode, row.description]))
     .sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name, 'ko'));
 }
 export function selectEvents(data: ContentData, category: '전체' | EventCategory, query: string, period: '전체' | '다가오는 행사' = '전체', now = Date.now()) {

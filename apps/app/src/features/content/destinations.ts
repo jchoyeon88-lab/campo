@@ -8,7 +8,7 @@ export function stallDestination(row: FestivalStall, demo = true): Destination {
   return { key: `stall:${row.id}`, name: row.name, searchTerm: row.buildingCode ?? row.name, nodeId: row.nodeId, kind: 'stall', demo, campus: 'festival' };
 }
 export function eventDestination(row: SchoolEvent, demo = true): Destination {
-  return { key: `event:${row.id}`, name: row.title, searchTerm: row.placeLabel ?? row.buildingCode ?? row.title, nodeId: row.nodeId, kind: 'event', demo };
+  return { key: `event:${row.id}`, name: row.title, searchTerm: row.placeLabel?.trim() || row.buildingCode?.trim() || row.title, nodeId: row.nodeId, kind: 'event', demo };
 }
 /** 축제 탭의 메인 무대. 부스와 마찬가지로 축제 전용 지도 위의 지점이다. */
 export function stageDestination(row: FestivalPerformance, demo = true): Destination {

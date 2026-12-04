@@ -8,14 +8,15 @@ import { View } from './native.tsx';
 export function MapCanvas(p: MapProps) {
   // The real map reports its centre once loaded and whenever the camera settles (centre-pin picking reads it).
   useEffect(() => { p.onCenter?.({ lat: p.center.lat, lng: p.center.lng }); }, []);
-  return <View style={{ flex: 1, minHeight: 0, backgroundColor: '#E8EEE9', overflow: 'auto', paddingTop: 150, paddingLeft: 12, paddingRight: 76, paddingBottom: 40, gap: 8 }}>
+  return <View style={{ flex: 1, minHeight: 0, backgroundColor: '#E8EEE9', overflow: 'auto', paddingTop: p.inline ? 8 : 150, paddingLeft: 12, paddingRight: p.inline ? 12 : 76, paddingBottom: p.inline ? 8 : 40, gap: 8 }}>
     <Body>검사용 지도 대체 화면 · 실제 지도·타일은 미검증입니다.</Body><Body>{p.label}</Body>
+    {p.festival && <Body>검사 축제 오버레이 활성</Body>}
     {p.focus && <Body>{`검사 카메라 이동 ${p.focus.key}회`}</Body>}
     {p.focus && <Body>{`검사 카메라 위치 ${p.focus.lat.toFixed(5)},${p.focus.lng.toFixed(5)}${p.focus.zoom ? ` 배율 ${p.focus.zoom}` : ''}`}</Body>}
     {p.selected && <Body>{`검사 선택 장소: ${p.selected.name}`}</Body>}
     <Body>{`검사 지도 장소 ${p.places.length}곳`}</Body>
-    <Button title="검사: 지도 임의 점 선택" onPress={() => p.onPoint({ lat: p.center.lat, lng: p.center.lng })} />
-    <Button title="검사: 캠퍼스 밖 선택" onPress={() => p.onPoint({ lat: 0, lng: 0 })} />
+    {!p.inline && <Button title="검사: 지도 임의 점 선택" onPress={() => p.onPoint({ lat: p.center.lat, lng: p.center.lng })} />}
+    {!p.inline && <Button title="검사: 캠퍼스 밖 선택" onPress={() => p.onPoint({ lat: 0, lng: 0 })} />}
     {p.onLongPress && <Button title="검사: 지도 길게 누르기" onPress={() => p.onLongPress?.({ lat: p.center.lat, lng: p.center.lng })} />}
     {p.places.map((place) => <Button key={place.id} title={`검사 지점: ${place.name}`} onPress={() => p.onPlace(place)} />)}
     {p.highlightBuildings && <Body>{`검사 건물 강조 ${p.mappedBuildingIds?.length ?? 0}곳`}</Body>}

@@ -15,6 +15,8 @@ export interface RoadviewPreview {
 
 export interface MapProps {
   center: RoutePoint;
+  /** A bounded, scroll-friendly map preview that fits its registered points. */
+  inline?: boolean;
   label: string;
   route: CampusRouteView | null;
   from: CampusPlace | null;

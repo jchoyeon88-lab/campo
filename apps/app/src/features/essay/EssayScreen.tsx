@@ -1,134 +1,198 @@
-import { useCallback, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { useCallback, useEffect, useState } from 'react';
+import { Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { SourceNotice, type SourceProps } from '../content/SourceNotice.tsx';
 import { selectEssays } from '../content/selectors.ts';
 import type { ContentData, EssaySession } from '../content/types.ts';
-import { ESSAY_NOTICE } from '../content/mock.ts';
 import { essayDestination } from '../content/destinations.ts';
-import { DestinationActions } from '../content/DestinationActions.tsx';
-import { useAppSelector } from '../../state/AppState.tsx';
+import { campusScopeOf } from '../../campus/scope.ts';
+import { useAppActions, useAppSelector } from '../../state/AppState.tsx';
 import { useScreenBack } from '../../ui/useScreenBack.ts';
-import { Badge, Body, Bullets, Button, Caption, Card, Checklist, Chips, Divider, Empty, Hero, HeroStat, HeroStats, Page, Progress, SearchField, SectionHeader, Segmented } from '../../ui/kit.tsx';
+import { Badge, Body, Bullets, Button, Caption, Divider, Empty, Glass, Hero, HeroStat, HeroStats, Page, SearchField, SectionHeader, s } from '../../ui/kit.tsx';
+import { screenLayout } from '../../ui/layout.ts';
 import { theme as t } from '../../ui/theme.ts';
 import { shortDate } from '../festival/guide.ts';
-import { checkInTimeline } from './time.ts';
+import { EssayChecklist } from './EssayChecklist.tsx';
+import { checkInSchedule } from './time.ts';
 
-export function EssayScreen({ data, active = true, sourceMode = 'demo', sourceNotice = null, onReload }: { data: ContentData; active?: boolean } & SourceProps) {
+const EMPTY_CHECKS: readonly string[] = [];
+
+export function EssayScreen({ data, active = true, sourceMode = 'demo', sourceNotice = null, onReload, reloading = false }: {
+  data: ContentData; active?: boolean;
+} & SourceProps) {
   const lastEstimate = useAppSelector((s) => s.lastEstimate);
-  const dates = [...new Set(data.essays.map((row) => row.examDate))].sort();
-  const [date, setDate] = useState(dates[0] ?? '2026-11-28');
+  const [date, setDate] = useState<string | null>(null);
   const [query, setQuery] = useState('');
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [checks, setChecks] = useState<Record<string, readonly string[]>>({});
+  const dates = [...new Set(data.essays.map((row) => row.examDate))].sort();
+  const today = new Date(Date.now() + 9 * 3600_000).toISOString().slice(0, 10);
+  const currentDate = date && dates.includes(date) ? date : dates.find((value) => value >= today) ?? dates[0];
+  const dayItems = currentDate ? selectEssays(data, currentDate, '') : [];
+  const items = currentDate ? selectEssays(data, currentDate, query) : [];
+  const firstCheckIn = dayItems.flatMap((row) => row.checkInBy ? [row.checkInBy] : []).sort()[0];
   const selected = data.essays.find((row) => row.id === selectedId);
-  const currentDate = dates.includes(date) ? date : dates[0] ?? date;
-  const items = selectEssays(data, currentDate, query);
-  const dayCount = data.essays.filter((row) => row.examDate === currentDate).length;
-  useScreenBack(active && selectedId !== null, useCallback(() => setSelectedId(null), []));
-  const travel = selected?.destinationNodeId && lastEstimate?.nodeId === selected.destinationNodeId ? lastEstimate.timeSec : null;
-  const firstCheckIn = data.essays.filter((row) => row.examDate === currentDate && row.checkInBy).map((row) => row.checkInBy!).sort()[0];
-  const labels = Object.fromEntries(dates.map((value) => [value, shortDate(value)]));
-  return <Page resetKey={`${active}:${selectedId}`} eyebrow={data.essays[0]?.seasonLabel ? `${data.essays[0].seasonLabel} 논술` : '대학 입학'} title="논술 안내" subtitle="시험 시간·입실 마감·고사장 길찾기">
-    <SourceNotice sourceMode={sourceMode} sourceNotice={sourceNotice} onReload={onReload} demoText={ESSAY_NOTICE} />
-    {selected ? <EssayDetail key={selected.id} exam={selected} demo={sourceMode === 'demo'} travel={travel} onBack={() => setSelectedId(null)} /> : <>
-      {dates.length > 0 && (dates.length <= 4
-        ? <Segmented label="시험 날짜" values={dates} value={currentDate} onChange={setDate} labels={labels} />
-        : <Chips values={dates} value={currentDate} onChange={setDate} />)}
-      {dates.length > 0 && <Hero eyebrow={`${shortDate(currentDate)} 시험`} title={`${dayCount}개 시험이 있습니다`} subtitle="시험을 고르면 고사장 위치와 입실 체크리스트를 볼 수 있습니다.">
-        <HeroStats>
-          <HeroStat value={firstCheckIn ?? '공지 전'} label="가장 이른 입실 마감" />
-          <HeroStat value={`${dayCount}개`} label="이날 시험" />
-        </HeroStats>
-      </Hero>}
+  const demo = sourceMode === 'demo';
+  const back = useCallback(() => setSelectedId(null), []);
+  useScreenBack(active && !!selected, back);
+  useEffect(() => {
+    if (selectedId !== null && !selected) back();
+  }, [selectedId, selected, back]);
+  const destination = selected ? essayDestination(selected, demo) : null;
+  const travel = destination?.nodeId && lastEstimate?.nodeId === destination.nodeId && lastEstimate.campus === campusScopeOf(destination)
+    ? lastEstimate.timeSec : null;
+  // Scope checks to the source, exam, date and room so data refreshes cannot transfer checks to a different session.
+  const scope = selected ? JSON.stringify([sourceMode, selected.id, selected.examDate, selected.startsAt, selected.buildingCode, selected.roomLabel, selected.destinationNodeId]) : '';
+  function toggle(id: string) {
+    setChecks((old) => {
+      const current = old[scope] ?? EMPTY_CHECKS;
+      return { ...old, [scope]: current.includes(id) ? current.filter((value) => value !== id) : [...current, id] };
+    });
+  }
+  return <Page quiet resetKey={selected?.id ?? null} eyebrow={selected?.seasonLabel ?? dayItems[0]?.seasonLabel ?? ''} title="논술 안내"
+    subtitle={selected ? '' : '시험 시간·입실 마감·고사장 길찾기'}>
+    {selected && <View style={st.back}><Pressable accessibilityRole="button" accessibilityLabel="시험 목록으로" onPress={back} style={st.backButton}>
+      <Text style={s.link}>←  시험 목록으로</Text>
+    </Pressable></View>}
+    <SourceNotice sourceMode={sourceMode} sourceNotice={sourceNotice} onReload={onReload} reloading={reloading}
+      demoText={`${sourceNotice ?? '예시 정보를 표시합니다.'} 실제 시험 일정·고사장·준비물은 학교 공식 공지를 확인해 주세요.`} />
+    {selected ? <EssayDetail key={scope} exam={selected} demo={demo} past={selected.examDate < today} travel={travel}
+      checked={checks[scope] ?? EMPTY_CHECKS} onToggle={toggle} /> : <>
+      {dates.length > 0 && <View style={st.group}>
+        <SectionHeader title="시험 날짜" />
+        <View style={st.wrap}>{dates.map((value) => {
+          const on = value === currentDate;
+          return <Pressable key={value} accessibilityRole="button" accessibilityState={{ selected: on }} onPress={() => setDate(value)}
+            style={[s.chip, on && s.selected]}>
+            <Text style={[s.chipText, on && s.chipTextSelected]}>{shortDate(value)}</Text>
+          </Pressable>;
+        })}</View>
+        <Caption>{currentDate}{currentDate && currentDate < today ? ' · 지난 시험일' : ''}</Caption>
+        <Hero eyebrow={currentDate ? `${shortDate(currentDate)} 시험` : null} title={`${dayItems.length}개 시험이 있습니다`}>
+          <HeroStats>
+            <HeroStat value={firstCheckIn ?? '공지 전'} label="가장 이른 입실 마감" />
+            <HeroStat value={`${dayItems.length}개`} label="이날 시험" />
+          </HeroStats>
+        </Hero>
+      </View>}
       <SearchField label="시험·고사장 검색" placeholder="계열·건물·호실을 입력해 주세요" value={query} onChangeText={setQuery} />
-      {items.length === 0 ? <View style={st.section}>
-        <Empty message={sourceMode === 'live' && data.essays.length === 0 ? '공개된 논술 일정이 아직 없습니다.' : '조건에 맞는 시험이 없습니다. 날짜나 검색어를 바꿔 주세요.'} />
+      {items.length === 0 ? <View style={st.group}>
+        <Empty message={!data.essays.length ? (demo ? '표시할 예시 시험이 없습니다.' : '서버에 공개된 논술 일정이 없습니다.')
+          : query.trim() ? '검색어와 일치하는 시험이 없습니다.' : '선택한 날짜에 시험이 없습니다.'} />
         {query !== '' && <Button compact secondary title="검색어 초기화" onPress={() => setQuery('')} />}
-      </View> : <View style={st.section}>
+      </View> : <View style={st.group}>
         <SectionHeader title="시험 목록" trailing={<Badge label={`${items.length}개`} />} />
-        <View style={st.cardList}>
-          {items.map((item) => <ExamRow key={item.id} exam={item} onOpen={() => setSelectedId(item.id)} />)}
-        </View>
+        {items.map((item) => <ExamRow key={item.id} exam={item} onOpen={() => setSelectedId(item.id)} />)}
       </View>}
     </>}
   </Page>;
 }
 
 function ExamRow({ exam, onOpen }: { exam: EssaySession; onOpen: () => void }) {
-  return <Card style={st.card}>
-    <View style={st.rowHead}>
-      <View style={st.timeBox}><Text style={st.timeStart}>{exam.startsAt}</Text><Text style={st.timeEnd}>~{exam.endsAt}</Text></View>
-      <View style={st.rowContent}>
-        <Text accessibilityRole="header" style={st.title}>{exam.trackLabel}</Text>
-        <View style={st.wrap}>
-          <Badge label={`입실 마감 ${exam.checkInBy ?? '미정'}`} tone={exam.checkInBy ? 'red' : 'neutral'} />
-          <Badge label={[exam.buildingCode, exam.roomLabel].filter(Boolean).join(' · ') || '고사장 미정'} tone="navy" />
-        </View>
-        {exam.items.length > 0 && <Caption>준비물: {exam.items.slice(0, 2).join(' · ')}{exam.items.length > 2 ? ` 외 ${exam.items.length - 2}개` : ''}</Caption>}
-      </View>
+  return <View style={st.card}>
+    <Text accessibilityRole="header" style={st.rowTitle}>{exam.trackLabel}</Text>
+    <Text style={s.bodyStrong}>{[exam.buildingCode, exam.roomLabel].filter(Boolean).join(' · ') || '고사장 미정'}</Text>
+    <View style={st.wrap}>
+      <Text style={s.caption}>시험 시간 {exam.startsAt}–{exam.endsAt}</Text>
+      <Text style={[s.caption, exam.checkInBy && st.redText]}>입실 마감 {exam.checkInBy ?? '미정'}</Text>
     </View>
+    {exam.items.length > 0 && <Caption>준비물 {exam.items.slice(0, 2).join(' · ')}{exam.items.length > 2 ? ` 외 ${exam.items.length - 2}개` : ''}</Caption>}
     <Button compact secondary title="고사장 상세 보기" onPress={onOpen} />
-  </Card>;
+  </View>;
 }
 
-function EssayDetail({ exam, demo, travel, onBack }: { exam: EssaySession; demo: boolean; travel: number | null; onBack: () => void }) {
-  const [done, setDone] = useState({ items: 0, total: exam.items.length });
-  const onProgress = useCallback((items: number, total: number) => setDone({ items, total }), []);
-  const isComplete = done.total > 0 && done.items === done.total;
+function EssayDetail({ exam, demo, past, travel, checked, onToggle }: {
+  exam: EssaySession; demo: boolean; past: boolean; travel: number | null;
+  checked: readonly string[]; onToggle: (id: string) => void;
+}) {
+  const window = useWindowDimensions();
+  const stack = screenLayout(window.width, window.height, window.fontScale).stackActions;
+  const schedule = checkInSchedule(exam.examDate, exam.checkInBy, travel);
+  const hasSchedule = typeof schedule !== 'string';
+  const entries = hasSchedule ? [
+    ...(schedule.departure ? [{ id: `depart:${schedule.departure}`, time: schedule.departure, label: '출발하기 (권장 시각)' }] : []),
+    { id: `arrival:${schedule.arrival}`, time: schedule.arrival, label: '고사장 건물 도착 (마감 30분 전)' },
+    { id: `room:${schedule.room}`, time: schedule.room, label: '고사실·준비물 확인 (마감 10분 전)' },
+  ] : [];
   return <>
-    <Button tone="ghost" title="시험 목록으로" onPress={onBack} />
-    <Hero eyebrow={`${exam.trackLabel} · ${shortDate(exam.examDate)}`} title={`${exam.buildingCode ?? '고사장 미정'} ${exam.roomLabel ?? ''}`.trim()} subtitle={exam.destinationNodeId ? '지도에서 고사장 문 앞까지 안내합니다.' : '길찾기를 누르면 고사장 이름으로 목적지 검색이 열립니다.'}>
-      <HeroStats>
-        <HeroStat value={`${exam.startsAt}–${exam.endsAt}`} label="시험 시간" />
-        <HeroStat value={exam.checkInBy ?? '공지 확인'} label="입실 마감" />
-      </HeroStats>
-    </Hero>
-    <View style={st.deadline}>
-      <Text style={st.deadlineText}>{exam.checkInBy
-        ? `입실 마감(${exam.checkInBy}) 이후에는 입실이 제한될 수 있습니다.`
+    <View style={st.venue}>
+      <View style={st.wrap}>
+        {demo && <Badge label="예시" tone="amber" />}
+        {past && <Badge label="지난 시험" />}
+      </View>
+      <Text accessibilityRole="header" style={st.venueTitle}>{[exam.buildingCode, exam.roomLabel].filter(Boolean).join(' · ') || '고사장 미정'}</Text>
+      <View style={[st.venueTimes, stack && st.stacked]}>
+        <View style={st.timeCell}><Text style={st.venueMeta}>입실 마감</Text><Text style={[st.venueTime, st.venueDeadline]}>{hasSchedule ? exam.checkInBy : '공지 확인'}</Text></View>
+        <View style={st.timeCell}><Text style={st.venueMeta}>시험 시간</Text><Text style={st.venueTime}>{exam.startsAt}–{exam.endsAt}</Text></View>
+      </View>
+      <Text style={st.venueMeta}>{exam.examDate} · {exam.trackLabel}</Text>
+    </View>
+    <View style={st.warning}>
+      <Text accessible={false} importantForAccessibility="no" style={st.redText}>!</Text>
+      <Text style={[st.redText, st.warningCopy]}>{hasSchedule
+        ? `${demo ? '예시 · ' : ''}${exam.checkInBy} 이후에는 입실이 제한될 수 있습니다.`
         : '입실 마감 시각은 공식 공지를 확인해 주세요.'}</Text>
     </View>
-    <Card style={st.card}><DestinationActions destination={essayDestination(exam, demo)} /></Card>
-    <View style={st.section}>
-      <SectionHeader title="준비물·유의사항" trailing={done.total > 0 ? <Badge label={`${done.items}/${done.total}`} tone={isComplete ? 'green' : 'neutral'} /> : null} />
-      <Card style={st.card}>
-        {exam.items.length > 0 ? <>
-          <Progress value={done.total ? done.items / done.total : 0} tone="green" />
-          <Checklist key={`items-${exam.id}`} items={exam.items} onProgress={onProgress} />
-          {isComplete && <Text accessibilityLiveRegion="polite" style={st.completion}>준비물을 모두 확인하셨습니다.</Text>}
-        </> : <Body>준비물 안내가 아직 없습니다.</Body>}
-        {exam.notices.length > 0 && <>
-          <Divider />
-          <Bullets items={exam.notices} />
-        </>}
-      </Card>
-    </View>
-    <View style={st.section}>
-      <SectionHeader title="입실 동선 체크리스트" caption="출발부터 입실까지 차례대로 확인해 주세요." />
-      <Card style={st.card}><Checklist key={`timeline-${exam.id}`} items={checkInTimeline(exam.examDate, exam.checkInBy, travel, demo)} /></Card>
-    </View>
+    <EssayActions exam={exam} demo={demo} stack={stack} />
+    <EssayChecklist title="준비물·유의사항" entries={exam.items.map((label, index) => ({ id: `item:${index}:${label}`, label }))}
+      checked={checked} onToggle={onToggle} completion="준비물을 모두 확인하셨습니다."
+      before={!exam.items.length && <Body>준비물 안내가 아직 없습니다.</Body>}>
+      {exam.notices.length > 0 && <><Divider /><Bullets items={exam.notices} /></>}
+    </EssayChecklist>
+    <EssayChecklist title="입실 동선 체크리스트" entries={entries} checked={checked} onToggle={onToggle}
+      completion="입실 동선을 모두 확인하셨습니다."
+      before={<Caption>{hasSchedule ? (schedule.departure
+        ? `예상 이동 시간 약 ${Math.ceil((travel ?? 0) / 60)}분을 반영했습니다. 여유를 두고 출발해 주세요.`
+        : '출발지를 선택하고 길찾기를 완료하면 권장 출발 시각을 확인할 수 있습니다.') : schedule}</Caption>}>
+      {hasSchedule && <><Divider /><Text style={st.redText}>{schedule.deadline} · 입실 마감{demo ? ' 예시' : ''}</Text></>}
+    </EssayChecklist>
   </>;
 }
 
+function EssayActions({ exam, demo, stack }: { exam: EssaySession; demo: boolean; stack: boolean }) {
+  const { dispatch } = useAppActions();
+  const destination = essayDestination(exam, demo);
+  const favorite = useAppSelector((state) => state.favorites.some(({ key }) => key === destination.key));
+  const [favoriteChanged, setFavoriteChanged] = useState(false);
+  return <Glass raised={false} strength="strong" radius={t.radii.card} style={st.card}>
+    <View style={[st.actions, stack && st.stacked]}>
+      <View style={stack ? undefined : st.routeAction}>
+        <Button title="고사장 길찾기" onPress={() => dispatch({ type: 'navigate', destination })} />
+      </View>
+      <Pressable accessibilityRole="button" accessibilityLabel={favorite ? '즐겨찾기 해제' : '즐겨찾기 추가'}
+        accessibilityState={{ selected: favorite }} style={[s.button, s.secondary, st.favorite]} onPress={() => {
+          dispatch({ type: 'favorite', destination });
+          setFavoriteChanged(true);
+        }}>
+        <Text style={st.star}>{favorite ? '★' : '☆'}</Text>
+      </Pressable>
+    </View>
+    <Caption>{exam.destinationNodeId ? '지도에서 고사장 문 앞까지 안내합니다.' : '지도에서 고사장 이름으로 목적지를 검색합니다.'}</Caption>
+    <View accessibilityLiveRegion="polite">
+      {favoriteChanged && <Caption>{favorite ? '내정보의 즐겨찾기에 저장했습니다.' : '즐겨찾기를 해제했습니다.'}</Caption>}
+    </View>
+  </Glass>;
+}
+
 const st = StyleSheet.create({
-  section: { gap: t.space.sm },
-  cardList: { gap: t.space.md },
-  card: { padding: t.space.md, gap: t.space.sm, borderRadius: t.radii.card },
-  rowHead: { flexDirection: 'row', alignItems: 'flex-start', gap: t.space.md },
-  rowContent: { flex: 1, minWidth: 0, gap: t.space.sm },
-  timeBox: { minWidth: 64, borderRadius: t.radii.field, padding: t.space.sm, alignItems: 'center', backgroundColor: t.color.soft },
-  timeStart: { fontSize: t.type.heading, lineHeight: 24, fontWeight: '800', color: t.color.primary },
-  timeEnd: { fontSize: t.type.micro, lineHeight: 16, color: t.color.muted, fontWeight: '600' },
-  title: { fontSize: t.type.heading, lineHeight: 24, fontWeight: '800', color: t.color.text },
-  wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: t.space.xs },
-  deadline: { padding: t.space.md, borderRadius: t.radii.card, backgroundColor: t.tone.red.bg },
-  deadlineText: { fontSize: t.type.small, lineHeight: 20, fontWeight: '700', color: t.tone.red.fg },
-  completion: {
-    padding: t.space.sm,
-    borderRadius: t.radii.field,
-    backgroundColor: t.tone.green.bg,
-    color: t.tone.green.fg,
-    fontSize: t.type.small,
-    lineHeight: 20,
-    fontWeight: '700',
-  },
+  group: { gap: t.space.sm },
+  card: { padding: 14, gap: t.space.sm, borderRadius: t.radii.card, borderWidth: 1, borderColor: t.color.border, backgroundColor: t.color.surface },
+  rowTitle: { color: t.color.text, fontSize: t.type.heading, fontWeight: '800' },
+  wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: t.space.sm },
+  back: { alignSelf: 'flex-start' },
+  backButton: { minHeight: 48, justifyContent: 'center', paddingHorizontal: t.space.sm },
+  venue: { backgroundColor: t.color.text, borderRadius: t.radii.hero, padding: t.space.md, gap: t.space.sm, borderTopWidth: 1, borderTopColor: t.glass.heroRim },
+  venueTitle: { fontSize: t.type.title, fontWeight: '800', color: '#FFFFFF' },
+  venueTimes: { flexDirection: 'row', gap: t.space.sm },
+  timeCell: { flexGrow: 1, flexShrink: 1, minWidth: 0, backgroundColor: 'rgba(255, 255, 255, 0.1)', borderRadius: t.radii.field, padding: t.space.sm, gap: 2 },
+  venueMeta: { color: t.glass.onHero, fontSize: t.type.small },
+  venueTime: { color: '#FFFFFF', fontSize: t.type.heading, fontWeight: '800' },
+  venueDeadline: { color: '#FFD0CF' },
+  warning: { flexDirection: 'row', alignItems: 'flex-start', padding: 12, gap: t.space.sm, borderRadius: t.radii.field, backgroundColor: t.tone.red.bg },
+  warningCopy: { flex: 1, lineHeight: 20 },
+  redText: { color: t.tone.red.fg, fontWeight: '800' },
+  actions: { flexDirection: 'row', gap: t.space.sm },
+  stacked: { flexDirection: 'column' },
+  routeAction: { flex: 1, minWidth: 0 },
+  favorite: { paddingVertical: 4 },
+  star: { fontSize: 25, color: t.color.primary },
 });

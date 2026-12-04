@@ -5,7 +5,7 @@ import { FESTIVAL_ICON_OFF } from './festivalIcon.ts';
 import { TABS, type Tab } from '../state/model.ts';
 import { theme as t } from './theme.ts';
 import { screenLayout } from './layout.ts';
-const SHORT_LABELS: Record<Tab, string> = { '지도·길찾기': '지도', '논술': '논술', '축제': '축제', '학교행사': '학교행사', '내정보': '내정보' };
+const SHORT_LABELS: Record<Tab, string> = { '지도·길찾기': '지도', '논술': '논술', '축제': '축제', '학교행사': '행사', '내정보': '내정보' };
 // TABS(state/model.ts) 순서(논술·축제·지도·길찾기·학교행사·내정보)와 같은 순서로 맞춘다.
 const ICONS = [
   { on: require('../../assets/tabs/essay_active.png'), off: require('../../assets/tabs/essay_inactive.png') },
@@ -23,7 +23,7 @@ export const TabBar = memo(function TabBar({ tab, onChange }: { tab: Tab; onChan
   const layout = screenLayout(window.width, window.height, window.fontScale);
   const current = useRef(tab);
   current.current = tab;
-  const press = useCallback((name: Tab) => { if (name !== current.current) onChange(name); }, [onChange]);
+  const press = useCallback((name: Tab) => { if (name !== current.current || name === '지도·길찾기') onChange(name); }, [onChange]);
   return <View style={s.frame}><View accessibilityRole="tablist" style={[s.tabs, { maxWidth: layout.maxContentWidth }]}>{TABS.map((name, index) => (
     <TabButton key={name} name={name} index={index} on={tab === name} short={layout.shortTabLabels} minHeight={layout.tabMinHeight} onPress={press} />
   ))}</View></View>;

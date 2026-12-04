@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { LIVE_ROWS } from './liveRows.mjs';
+import { DEMO_CAMPUS } from '../../src/features/map/demoCampus.ts';
 const root = fileURLToPath(new URL('../../../../', import.meta.url));
 const output = process.env.CAMPO_UI_RESULTS ?? join(tmpdir(), 'campo-a-ui');
 const url = process.env.CAMPO_UI_URL ?? 'http://127.0.0.1:5209/';
@@ -74,6 +75,7 @@ async function scenario(name, run, viewport = { width: 390, height: 844 }, sourc
   if (only && !only.test(name)) return;
   const page = await browser.newPage({ viewport });
   const errors = [];
+  const reads = new Map();
   page.on('pageerror', (error) => errors.push(error.message));
   page.setDefaultTimeout(7000);
   try {
@@ -83,24 +85,52 @@ async function scenario(name, run, viewport = { width: 390, height: 844 }, sourc
       assert.equal(request.method(), 'GET');
       const endpoint = new URL(request.url());
       const table = endpoint.pathname.split('/').at(-1);
-      assert.ok(Object.hasOwn(LIVE_ROWS, table));
-      if (table !== 'festival_days' && table !== 'campus_photos') assert.equal(endpoint.searchParams.get('is_published'), 'eq.true');
+      assert.ok(Object.hasOwn(LIVE_ROWS, table), `unexpected public table: ${table}`);
+      if (!['festival_days', 'campus_photos', 'campus_map_files'].includes(table)) assert.equal(endpoint.searchParams.get('is_published'), 'eq.true');
+      if (table === 'campus_map_files') assert.match(endpoint.searchParams.get('campus_id') ?? '', /^eq\.hanyang-seoul(?:-festival)?$/);
       if (table === 'campus_photos') assert.equal(endpoint.searchParams.get('campus_id'), 'eq.hanyang-seoul');
-      if (source === 'offline') { await route.abort('failed'); return; }
+      const count = (reads.get(table) ?? 0) + 1;
+      reads.set(table, count);
+      if (source === 'offline' || (source === 'retry' && count === 1)) {
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        await route.abort('failed');
+        return;
+      }
+      if (source === 'retry') await new Promise((resolve) => setTimeout(resolve, 300));
+      if (source === 'recovering' && table === 'festival_days') {
+        if (count === 1) { await route.abort('failed'); return; }
+        await new Promise((resolve) => setTimeout(resolve, 500));
+      }
       if (source === 'photo-error' && table === 'campus_photos') { await route.fulfill({ status: 503, body: '{}' }); return; }
-      const rows = source === 'empty' ? [] : source === 'bad-node' && table === 'essay_sessions'
+      const baseMapWithoutIndoors = source === 'outdoor-map' && table === 'campus_map_files'
+        && endpoint.searchParams.get('campus_id') === 'eq.hanyang-seoul';
+      const rows = baseMapWithoutIndoors ? DEMO_CAMPUS.files.map((file) => file.path === 'campus.json'
+        ? { ...file, text: JSON.stringify({ ...JSON.parse(file.text), id: 'hanyang-seoul' }) }
+        : file)
+        : ['festival-position', 'cross-tab'].includes(source) && table === 'festival_stalls'
+        ? LIVE_ROWS[table].map((row) => ({ ...row, node_id: 'n_out_55bcp5', map_number: 7, area_label: '검사 구역' }))
+        : source === 'cross-tab' && table === 'school_events'
+        ? LIVE_ROWS[table].map((row) => ({ ...row, node_id: 'n_out_55bcp5' }))
+        : source === 'cross-tab' && table === 'essay_sessions'
+        ? LIVE_ROWS[table].map((row) => ({ ...row, destination_node_id: 'n_out_55bcp5' }))
+        : source === 'event-links' && table === 'school_events'
+        ? [{ ...LIVE_ROWS.school_events[0], link_url: 'https://example.test/official-event', node_id: 'n_out_55bcp5' },
+           { ...LIVE_ROWS.school_events[0], id: 'other-event', title: '다른 검사 행사', link_url: 'http://example.test/unsafe-event', node_id: 'n_out_okpk39' }]
+        : source === 'empty' ? [] : source === 'bad-node' && table === 'essay_sessions'
         ? LIVE_ROWS[table].map((row) => ({ ...row, destination_node_id: 'missing-campus-node' })) : LIVE_ROWS[table];
       await route.fulfill({ status: 200, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' }, body: JSON.stringify(rows) });
     });
     const params = new URLSearchParams(query); if (source) params.set('source', source);
     await page.goto(params.size ? `${url}?${params}` : url);
-    await text(page, '가장 가까운 화장실').waitFor();
+    await text(page, params.has('essay-estimate') ? '논술 안내' : '가장 가까운 화장실').waitFor();
     await run(page);
     assert.deepEqual(errors, []);
     results.push({ name, passed: true }); console.log('PASS', name);
   } catch (error) {
-    await page.screenshot({ path: join(output, 'failure.png') }).catch(() => {});
-    results.push({ name, passed: false, error: String(error) }); throw error;
+    await page.screenshot({ path: join(output, `failure-${results.length + 1}.png`) }).catch(() => {});
+    results.push({ name, passed: false, error: String(error) });
+    console.error('FAIL', name, String(error));
+    process.exitCode = 1;
   } finally { await page.close(); }
 }
 /** The real CampusMap over the fake MapLibre (campusMap.html): marker layout and re-render work per region event. */
@@ -117,8 +147,10 @@ async function markerScenario(name, run) {
     assert.deepEqual(errors, []);
     results.push({ name, passed: true }); console.log('PASS', name);
   } catch (error) {
-    await page.screenshot({ path: join(output, 'failure.png') }).catch(() => {});
-    results.push({ name, passed: false, error: String(error) }); throw error;
+    await page.screenshot({ path: join(output, `failure-${results.length + 1}.png`) }).catch(() => {});
+    results.push({ name, passed: false, error: String(error) });
+    console.error('FAIL', name, String(error));
+    process.exitCode = 1;
   } finally { await page.close(); }
 }
 /** The real CampusMap over the fake MapLibre style stack (layerOrder.html): the native draw order after each prop change. */
@@ -135,7 +167,9 @@ async function layerScenario(name, run) {
     assert.deepEqual(errors, []);
     results.push({ name, passed: true }); console.log('PASS', name);
   } catch (error) {
-    results.push({ name, passed: false, error: String(error) }); throw error;
+    results.push({ name, passed: false, error: String(error) });
+    console.error('FAIL', name, String(error));
+    process.exitCode = 1;
   } finally { await page.close(); }
 }
 /**
@@ -175,12 +209,14 @@ async function boothSheetScenario(name, run) {
     assert.deepEqual(errors, []);
     results.push({ name, passed: true }); console.log('PASS', name);
   } catch (error) {
-    await page.screenshot({ path: join(output, 'failure.png') }).catch(() => {});
-    results.push({ name, passed: false, error: String(error) }); throw error;
+    await page.screenshot({ path: join(output, `failure-${results.length + 1}.png`) }).catch(() => {});
+    results.push({ name, passed: false, error: String(error) });
+    console.error('FAIL', name, String(error));
+    process.exitCode = 1;
   } finally { await page.close(); }
 }
-async function handoffSearch(page, expected) {
-  await button(page, '여기까지 길찾기').click();
+async function handoffSearch(page, expected, action = '여기까지 길찾기') {
+  await button(page, action).click();
   await selected(page, '지도·길찾기');
   const dialog = searchSheet(page); await dialog.waitFor();
   assert.equal(await dialog.getByRole('textbox', { name: '장소 검색어' }).inputValue(), expected);
@@ -208,13 +244,73 @@ try {
     await p.getByRole('textbox', { name: '시험·고사장 검색' }).fill('오후   402');
     assert.equal(await button(p, '고사장 상세 보기').count(), 1);
     await button(p, '고사장 상세 보기').click();
-    await text(p, '실제 일정·고사장·준비물은 학교 공식 공지를 확인해 주세요.').waitFor();
-    const check = p.getByRole('checkbox').first(); await check.click(); assert.equal(await check.getAttribute('aria-checked'), 'true');
-    await button(p, '즐겨찾기 추가').click(); await handoffSearch(p, '가상 시험관 가상 402호');
+    await text(p, '실제 시험 일정·고사장·준비물은 학교 공식 공지를 확인해 주세요.').waitFor();
+    const supplies = p.getByRole('progressbar', { name: '준비물·유의사항 진행률' });
+    const timeline = p.getByRole('progressbar', { name: '입실 동선 체크리스트 진행률' });
+    const arrival = p.getByRole('checkbox', { name: /고사장 건물 도착/ });
+    const room = p.getByRole('checkbox', { name: /고사실·준비물 확인/ });
+    assert.equal(await timeline.getAttribute('aria-valuemax'), '2');
+    await text(p, '출발지를 선택하고 길찾기를 완료하면 권장 출발 시각을 확인할 수 있습니다.').waitFor();
+    await absent(p.getByRole('checkbox', { name: /입실 마감|출발하기/ }));
+    for (const name of ['수험표(예시)', '신분증(예시)', '검정 필기구(예시)']) await p.getByRole('checkbox', { name }).click();
+    await text(p, '준비물을 모두 확인하셨습니다.').waitFor();
+    assert.equal(await supplies.getAttribute('aria-valuenow'), '3');
+    assert.equal(await timeline.getAttribute('aria-valuenow'), '0');
+    await arrival.click(); await room.click(); await text(p, '입실 동선을 모두 확인하셨습니다.').waitFor();
+    assert.equal(await timeline.getAttribute('aria-valuenow'), '2');
+    await room.click(); await absent(text(p, '입실 동선을 모두 확인하셨습니다.'));
+    assert.equal(await timeline.getAttribute('aria-valuenow'), '1');
+
+    await button(p, '시험 목록으로').click();
+    const search = p.getByRole('textbox', { name: '시험·고사장 검색' });
+    assert.equal(await search.inputValue(), '오후   402');
+    await search.fill('결과없는시험'); await text(p, '검색어와 일치하는 시험이 없습니다.').waitFor();
+    await button(p, '검색어 초기화').click(); assert.equal(await search.inputValue(), '');
+    await button(p, '고사장 상세 보기').first().click();
+    assert.equal(await supplies.getAttribute('aria-valuenow'), '0');
+    assert.equal(await timeline.getAttribute('aria-valuenow'), '0');
+    await button(p, '시험 목록으로').click();
+    await search.fill('가상 시험관 402');
+    await button(p, '고사장 상세 보기').click();
+    assert.equal(await supplies.getAttribute('aria-valuenow'), '3');
+    await checked(arrival, true); await checked(room, false);
+    await button(p, '즐겨찾기 추가').click(); await text(p, '내정보의 즐겨찾기에 저장했습니다.').waitFor();
+    await button(p, '즐겨찾기 해제').click(); await text(p, '즐겨찾기를 해제했습니다.').waitFor();
+    await button(p, '즐겨찾기 추가').click(); await handoffSearch(p, '가상 시험관 가상 402호', '고사장 길찾기');
     await tab(p, '내정보').click(); await button(p, '기타').click();
+    await exactText(p, '전체 1개').waitFor(); await exactText(p, '기타 1개').waitFor();
+    await button(p, '부스').click(); await exactText(p, '부스 0개').waitFor();
+    await text(p, '선택한 분류에 담은 즐겨찾기가 없습니다.').waitFor();
+    await button(p, '전체 보기').click(); await isSelected(button(p, '전체'));
+    await button(p, '기타').click(); await text(p, '일반 지도 · 예시').waitFor();
     await handoffSearch(p, '가상 시험관 가상 402호');
-    await tab(p, '내정보').click(); await button(p, '즐겨찾기에서 삭제').click(); await text(p, '아직 담은 항목이 없습니다').waitFor();
+    await tab(p, '내정보').click(); await isSelected(button(p, '기타'));
+    await button(p, '가상 시험관 가상 402호 즐겨찾기 해제').evaluate((element) => { element.click(); element.click(); });
+    await text(p, '아직 담은 항목이 없습니다').waitFor(); await exactText(p, '기타 0개').waitFor();
+    await button(p, '실행 취소').evaluate((element) => { element.click(); element.click(); });
+    await exactText(p, '기타 1개').waitFor();
+    await tab(p, '논술').click(); await button(p, '즐겨찾기 해제').waitFor();
   });
+  await scenario('essay estimate matches only the current venue and updates departure', async (p) => {
+    await button(p, '고사장 상세 보기').first().click();
+    const depart = p.getByRole('checkbox', { name: /출발하기/ });
+    const arrival = p.getByRole('checkbox', { name: /고사장 건물 도착/ });
+    const timeline = p.getByRole('progressbar', { name: '입실 동선 체크리스트 진행률' });
+    await arrival.click();
+    await button(p, '검사: 다른 고사장 경로').click(); await absent(depart);
+    await button(p, '검사: 같은 지점의 축제 경로').click(); await absent(depart);
+    assert.equal(await timeline.getAttribute('aria-valuemax'), '2');
+    await button(p, '검사: 10분 경로').click(); await depart.waitFor(); await depart.click();
+    const firstTime = await depart.getAttribute('aria-label');
+    assert.equal(await timeline.getAttribute('aria-valuenow'), '2');
+    assert.equal(await timeline.getAttribute('aria-valuemax'), '3');
+    await button(p, '검사: 20분 경로').click();
+    assert.notEqual(await depart.getAttribute('aria-label'), firstTime);
+    await checked(depart, false); await checked(arrival, true);
+    await button(p, '검사: 경로 지우기').click(); await absent(depart);
+    assert.equal(await timeline.getAttribute('aria-valuemax'), '2');
+    assert.equal(await timeline.getAttribute('aria-valuenow'), '1');
+  }, undefined, null, 'essay-estimate=1');
   await scenario('festival days, views, category and area filters, favorites and all three flow buttons', async (p) => {
     await tab(p, '축제').click(); await text(p, '이 날짜의 공연 정보가 아직 공개되지 않았습니다').waitFor();
     await button(p, 'DAY 2 · 10/2(금)').click(); await text(p, 'fromis_9').waitFor(); await text(p, '17시 이후 성동 03-2번 버스 회차 지점 변경').waitFor();
@@ -228,27 +324,439 @@ try {
     }
     await tab(p, '내정보').click(); await button(p, '부스').click(); await text(p, '자취:ON').waitFor();
   });
+  await scenario('festival map bounds, numbered pin, empty filters, date summary and favorite removal', async (p) => {
+    await tab(p, '축제').click();
+    await text(p, '16:00–22:00').waitFor();
+    await button(p, '부스').click();
+    const mini = p.getByLabel('부스 배치도 미니 지도', { exact: true });
+    const row = button(p, '부스 상세 보기');
+    const map = await mini.boundingBox();
+    const list = await row.boundingBox();
+    assert.ok(map.width > 240 && map.height >= 200 && list.y > map.y + map.height);
+    const query = p.getByRole('textbox', { name: '축제 부스 검색' });
+    await query.fill('검사 구역');
+    await button(p, '검사 지점: 7번 검사 서버 부스').click();
+    await p.getByLabel('부스 위치 미니 지도', { exact: true }).scrollIntoViewIfNeeded();
+    await button(p, '즐겨찾기 추가').click();
+    await text(p, '내정보의 즐겨찾기에 저장했습니다.').waitFor();
+    await button(p, '즐겨찾기 해제').click();
+    await text(p, '즐겨찾기를 해제했습니다.').waitFor();
+    await button(p, '← 부스 목록으로').click();
+    assert.equal(await query.inputValue(), '검사 구역');
+    await query.fill('찾을 수 없는 검색어');
+    await text(p, '조건에 맞는 부스가 없습니다').waitFor();
+    await absent(button(p, '검사 지점: 7번 검사 서버 부스'));
+    assert.equal(await row.count(), 0);
+    assert.equal((await mini.boundingBox()).height, map.height);
+    await button(p, '검색 및 필터 초기화').click();
+    assert.equal(await query.inputValue(), '');
+    assert.equal(await row.count(), 1);
+  }, { width: 320, height: 568 }, 'festival-position');
+  await scenario('festival search handoff returns to its detail and clears origin on a manual map tab press', async (p) => {
+    await tab(p, '축제').click();
+    await button(p, 'DAY 2 · 10/2(금)').click();
+    await button(p, '부스').first().click();
+    const query = p.getByRole('textbox', { name: '축제 부스 검색' });
+    await query.fill('자취 시뮬레이터');
+    await button(p, '부스 상세 보기').click();
+    await text(p, '지도 위치가 아직 등록되지 않았습니다.').waitFor();
+    await button(p, '여기까지 길찾기').click();
+    await searchBox(p).waitFor();
+    assert.equal(await back(p), true);
+    await selected(p, '지도·길찾기');
+    assert.equal(await back(p), true);
+    await selected(p, '지도·길찾기');
+    assert.equal(await back(p), true);
+    await selected(p, '축제');
+    await button(p, '← 부스 목록으로').waitFor();
+    await button(p, '← 부스 목록으로').click();
+    assert.equal(await query.inputValue(), '자취 시뮬레이터');
+    await isSelected(button(p, 'DAY 2 · 10/2(금)'));
+    await button(p, '부스 상세 보기').click();
+    await button(p, '여기까지 길찾기').click();
+    await searchBox(p).waitFor();
+    await tab(p, '지도·길찾기').click();
+    assert.equal(await back(p), true);
+    assert.equal(await back(p), true);
+    assert.equal(await back(p), false);
+    await selected(p, '지도·길찾기');
+  });
+  await scenario('festival notice reload and traffic, wristband and safety disclosures', async (p) => {
+    await tab(p, '축제').click();
+    await text(p, '예시 정보 안내').waitFor();
+    assert.equal(await p.getByText(/서버에 연결하지 못해 예시 정보를 표시하고 있습니다/).filter({ visible: true }).count(), 1);
+    await button(p, '다시 불러오기').click();
+    await button(p, '다시 불러오기').waitFor();
+    const traffic = button(p, /17시 이후 성동 03-2번 버스 회차 지점 변경/);
+    assert.equal(await traffic.getAttribute('aria-expanded'), 'false');
+    await traffic.click();
+    await text(p, '한양대학교 응급의료센터 부근에서 회차').waitFor();
+    await traffic.click();
+    await absent(text(p, '한양대학교 응급의료센터 부근에서 회차'));
+    await button(p, '이용안내').click();
+    await button(p, '팔찌 부스 정보 보기').click();
+    await text(p, '지도에 등록된 부스 위치가 없습니다.').waitFor();
+    await button(p, '← 이용 안내로').click();
+    await button(p, /안전사고·비상 대피 요령 접기/).click();
+    await button(p, /안전사고·비상 대피 요령 펼치기/).waitFor();
+  });
+  await scenario('festival retry indicates progress and removes the fallback notice after recovery', async (p) => {
+    await tab(p, '축제').click();
+    await text(p, '예시 정보 안내').waitFor();
+    await button(p, '다시 불러오기').click();
+    const inProgress = button(p, '불러오는 중…');
+    await inProgress.waitFor();
+    assert.equal(await inProgress.isDisabled(), true);
+    await text(p, '검사 서버 축제').waitFor();
+    await absent(text(p, '예시 정보 안내'));
+    await absent(inProgress);
+  }, undefined, 'recovering');
+  await scenario('shared retry waits for photos and drops a removed festival detail', async (p) => {
+    await tab(p, '축제').click();
+    await button(p, '부스').first().click();
+    await button(p, '부스 상세 보기').first().click();
+    await button(p, '← 부스 목록으로').waitFor();
+
+    let releasePhotos;
+    const holdPhotos = new Promise((resolve) => { releasePhotos = resolve; });
+    let festivalReads = 0;
+    await p.route('https://example.test/rest/v1/**', async (route) => {
+      const table = new URL(route.request().url()).pathname.split('/').at(-1);
+      const headers = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'apikey,authorization', 'Access-Control-Allow-Methods': 'GET' };
+      if (route.request().method() === 'OPTIONS') { await route.fulfill({ status: 204, headers }); return; }
+      if (table === 'festival_days' && ++festivalReads === 1) { await route.fulfill({ status: 503, headers, json: [] }); return; }
+      if (table === 'campus_photos') await holdPhotos;
+      await route.fulfill({ status: 200, headers, json: LIVE_ROWS[table] });
+    });
+
+    const firstFailure = p.waitForResponse((response) => new URL(response.url()).pathname.endsWith('/festival_days') && response.status() === 503);
+    await button(p, '다시 불러오기').click();
+    await firstFailure;
+    await tab(p, '논술').click();
+    await settle(p);
+    const loading = button(p, '불러오는 중…');
+    await loading.waitFor();
+    assert.ok(await loading.isDisabled());
+    await tab(p, '축제').click();
+    await button(p, '← 부스 목록으로').waitFor();
+    assert.ok(await loading.isDisabled());
+    assert.equal(festivalReads, 1);
+
+    releasePhotos();
+    await button(p, '다시 불러오기').click();
+    await text(p, '검사 서버 축제').waitFor();
+    await absent(text(p, '예시 정보 안내'));
+    await absent(button(p, '← 부스 목록으로'));
+    assert.equal(festivalReads, 2);
+  }, undefined, 'offline');
+
+  await scenario('essay and school event details survive the map back stack', async (p) => {
+    for (const [name, open, action] of [['논술', '고사장 상세 보기', '고사장 길찾기'], ['학교행사', '행사 상세 보기', '여기까지 길찾기']]) {
+      await tab(p, name).click();
+      await button(p, open).first().click();
+      await button(p, action).click();
+      await searchBox(p).waitFor();
+      assert.equal(await back(p), true);
+      assert.equal(await back(p), true);
+      await button(p, `← ${name} 화면으로`).click();
+      await selected(p, name);
+      await button(p, action).waitFor();
+    }
+  }, undefined, 'live');
+  await scenario('festival and ordinary directions switch campus scope', async (p) => {
+    await tab(p, '축제').click();
+    await button(p, '입장·동선').click();
+    await button(p, 'GATE A 길찾기').click();
+    await text(p, '검사 축제 오버레이 활성').waitFor();
+    await text(p, '목적지가 선택됐습니다').waitFor();
+
+    await tab(p, '학교행사').click();
+    await p.getByRole('textbox', { name: '학교행사 검색' }).fill('가상 학술팀');
+    await button(p, '행사 상세 보기').click();
+    await handoffSearch(p, '가상 강연관 201호');
+    await text(p, '예시 장소는 실제 위치가 아닐 수 있습니다').waitFor();
+    await absent(exactText(p, '검사 축제 오버레이 활성'));
+    await absent(text(p, '검사 경로 좌표'));
+
+    await tab(p, '축제').click();
+    await button(p, 'GATE A 길찾기').click();
+    await text(p, '검사 축제 오버레이 활성').waitFor();
+    await tab(p, '논술').click();
+    await button(p, '고사장 상세 보기').first().click();
+    await handoffSearch(p, '가상 시험관 가상 301호', '고사장 길찾기');
+    await absent(exactText(p, '검사 축제 오버레이 활성'));
+  });
+  await scenario('cross-tab directions use stored mode, scoped estimates and the current return origin', async (p) => {
+    const route = text(p, '검사 경로 좌표');
+    const festivalOverlay = text(p, '검사 축제 오버레이 활성');
+    const setStart = async () => {
+      await button(p, '출발: 검색해서 선택해 주세요').click();
+      await searchBox(p).fill('제1공학관 출입구');
+      await searchSheet(p).getByRole('button', { name: /^제1공학관 출입구, .*북쪽 위치/ }).first().click();
+      await route.waitFor();
+    };
+    const openMap = async (action, scope, mode) => {
+      await button(p, action).click();
+      await selected(p, '지도·길찾기');
+      if (scope === 'festival') await festivalOverlay.waitFor();
+      else await absent(festivalOverlay);
+      await onlyMode(p, mode);
+    };
+
+    await tab(p, '내정보').click();
+    await radio(p, '계단 회피').click();
+    await tab(p, '축제').click();
+    await p.getByRole('heading', { name: '축제', exact: true }).waitFor();
+    await button(p, '부스').filter({ visible: true }).click();
+    const boothQuery = p.getByRole('textbox', { name: '축제 부스 검색' });
+    await boothQuery.fill('검사 서버 부스');
+    await button(p, '부스 상세 보기').click();
+    await button(p, '즐겨찾기 추가').click();
+    await openMap('여기까지 길찾기', 'festival', '계단 없는 길');
+    await setStart();
+
+    // The two mock content rows point to the same node ID, but their maps are different.
+    await tab(p, '논술').click();
+    await button(p, '고사장 상세 보기').click();
+    const depart = p.getByRole('checkbox', { name: /출발하기/ });
+    await absent(depart);
+    await tab(p, '축제').click();
+    await openMap('여기까지 길찾기', 'festival', '계단 없는 길');
+    await route.waitFor();
+    await button(p, '출발·도착 수정').click();
+    await button(p, '길찾기 닫기').click();
+    await button(p, '← 축제 화면으로').click();
+    await button(p, '← 부스 목록으로').click();
+    assert.equal(await boothQuery.inputValue(), '검사 서버 부스');
+
+    await button(p, '부스 상세 보기').click();
+    await openMap('여기까지 길찾기', 'festival', '계단 없는 길');
+    await setStart();
+    await tab(p, '학교행사').click();
+    const eventQuery = p.getByRole('textbox', { name: '학교행사 검색' });
+    await eventQuery.fill('검사 주최');
+    await button(p, '행사 상세 보기').click();
+    await button(p, '즐겨찾기 추가').click();
+    await openMap('여기까지 길찾기', 'base', '계단 없는 길');
+    await absent(route);
+    await button(p, '길찾기 닫기').click();
+    await button(p, '← 학교행사 화면으로').click();
+    await button(p, '← 행사 목록으로').click();
+    assert.equal(await eventQuery.inputValue(), '검사 주최');
+
+    await tab(p, '논술').click();
+    await openMap('고사장 길찾기', 'base', '계단 없는 길');
+    await setStart();
+    await button(p, '가장 빠른 길').click();
+    await tab(p, '논술').click();
+    await depart.waitFor();
+    await tab(p, '내정보').click();
+    await checked(radio(p, '계단 회피'), true);
+    for (const [category, scope] of [['행사', 'base'], ['부스', 'festival']]) {
+      await button(p, category).filter({ visible: true }).click();
+      await openMap('여기까지 길찾기', scope, '계단 없는 길');
+      if (await route.count()) await button(p, '출발·도착 수정').click();
+      await button(p, '길찾기 닫기').click();
+      await button(p, '← 내정보 화면으로').click();
+      await isSelected(button(p, category));
+    }
+    await tab(p, '지도·길찾기').click();
+    await absent(button(p, '← 내정보 화면으로'));
+    assert.equal(await back(p), false);
+  }, undefined, 'cross-tab');
+
   await scenario('event category and search, detail, route and favorite handoff', async (p) => {
     await p.clock.setFixedTime(new Date('2026-11-26T12:00:00+09:00'));
-    await tab(p, '학교행사').click(); await text(p, '고정 · 가상 행사 운영 안내').waitFor(); await button(p, '다가오는 행사').click(); await button(p, '강연').click();
+    await tab(p, '학교행사').click(); await text(p, '가상 행사 운영 안내').waitFor(); await button(p, '다가오는 행사').click(); await button(p, '강연').click();
     await p.getByRole('textbox', { name: '학교행사 검색' }).fill('가상 학술팀');
     assert.equal(await button(p, '행사 상세 보기').count(), 1); await button(p, '행사 상세 보기').click();
-    await exactText(p, '가상 학술팀').waitFor(); assert.equal(await button(p, '원문 링크 없음').isDisabled(), true); await button(p, '즐겨찾기 추가').click(); await handoffSearch(p, '가상 강연관 201호');
+    await exactText(p, '가상 학술팀').waitFor(); await text(p, '등록된 공식 원문 링크가 없습니다.').waitFor(); await button(p, '즐겨찾기 추가').click(); await handoffSearch(p, '가상 강연관 201호');
     await tab(p, '내정보').click(); await button(p, '행사').click(); await handoffSearch(p, '가상 강연관 201호');
   });
+  await scenario('event list state, clear search and missing location at large text', async (p) => {
+    await p.evaluate(() => { window.__campoFontScale = 1.6; window.dispatchEvent(new Event('resize')); });
+    await tab(p, '학교행사').click();
+    await button(p, '공지').click();
+    await text(p, '고정 공지 1건 · 일반 행사 1건').waitFor();
+    const query = p.getByRole('textbox', { name: '학교행사 검색' });
+    await query.fill('일정 확인');
+    await text(p, '고정 공지 0건 · 일반 행사 1건').waitFor();
+    await button(p, '행사 상세 보기').click();
+    await text(p, '종일 (한국시간)').waitFor();
+    assert.equal(await button(p, '여기까지 길찾기').isDisabled(), true);
+    assert.equal(await back(p), true);
+    assert.equal(await query.inputValue(), '일정 확인');
+    await isSelected(button(p, '공지'));
+    await button(p, '행사 검색어 지우기').click();
+    assert.equal(await query.inputValue(), '');
+    await text(p, '고정 공지 1건 · 일반 행사 1건').waitFor();
+  }, { width: 320, height: 568 });
+  await scenario('event official link failure stays with its detail', async (p) => {
+    await tab(p, '학교행사').click();
+    await text(p, '검사 서버 행사').waitFor();
+    assert.equal(await text(p, '예시 정보 안내').count(), 0);
+    await button(p, '행사 상세 보기').first().click();
+    await text(p, '종료 미정').waitFor();
+    await button(p, '원문 보기 · 외부 브라우저').click();
+    assert.ok((await p.evaluate(() => window.__campoLinks)).includes('https://example.test/official-event'));
+    await p.evaluate(() => { window.__campoLinks.push = () => { throw new Error('browser unavailable'); }; });
+    await button(p, '원문 보기 · 외부 브라우저').click();
+    await text(p, '링크를 열지 못했습니다.').waitFor();
+    await button(p, '← 행사 목록으로').click();
+    await button(p, '행사 상세 보기').last().click();
+    await text(p, '등록된 공식 원문 링크가 없습니다.').waitFor();
+    await absent(text(p, '링크를 열지 못했습니다.'));
+  }, undefined, 'event-links');
+  await scenario('event registered destination uses base map and rejects a festival-only ID', async (p) => {
+    const festival = p.getByRole('switch', { name: '축제 지도' });
+    await festival.click();
+    await text(p, '검사 축제 오버레이 활성').waitFor();
+    await tab(p, '학교행사').click();
+    await button(p, '행사 상세 보기').first().click();
+    await button(p, '여기까지 길찾기').click();
+    await text(p, '목적지가 선택됐습니다').waitFor();
+    await absent(searchSheet(p));
+    await absent(text(p, '검사 축제 오버레이 활성'));
+    await button(p, '길찾기 닫기').click();
+    await festival.click();
+    await text(p, '검사 축제 오버레이 활성').waitFor();
+    await tab(p, '학교행사').click();
+    await button(p, '← 행사 목록으로').click();
+    await button(p, '행사 상세 보기').last().click();
+    await handoffSearch(p, '검사 행사관');
+    await absent(text(p, '검사 축제 오버레이 활성'));
+    await absent(text(p, 'n_out_okpk39'));
+  }, undefined, 'event-links');
+  await scenario('event live empty state does not show demo or filter recovery', async (p) => {
+    await tab(p, '학교행사').click();
+    await text(p, '공개된 학교행사가 아직 없습니다.').waitFor();
+    await absent(button(p, '전체 일정 보기'));
+    await absent(text(p, '예시 정보 안내'));
+  }, undefined, 'empty');
+  if (process.env.CAMPO_UI_EVENT_INTEGRATION) {
+    await scenario('event integration returns from map and preserves filters', async (p) => {
+      await p.clock.setFixedTime(new Date('2026-11-26T12:00:00+09:00'));
+      await tab(p, '학교행사').click();
+      await button(p, '다가오는 행사').click();
+      await button(p, '강연').click();
+      const query = p.getByRole('textbox', { name: '학교행사 검색' });
+      await query.fill('가상 학술팀');
+      await button(p, '행사 상세 보기').click();
+      const save = button(p, '즐겨찾기 추가');
+      assert.equal(await save.textContent(), '☆');
+      await save.click();
+      const remove = button(p, '즐겨찾기 해제');
+      assert.equal(await remove.textContent(), '★');
+      await remove.click();
+      await text(p, '즐겨찾기를 해제했습니다.').waitFor();
+      await button(p, '여기까지 길찾기').click();
+      await searchSheet(p).waitFor();
+      assert.equal(await back(p), true);
+      await selected(p, '지도·길찾기');
+      assert.equal(await back(p), true);
+      await selected(p, '지도·길찾기');
+      assert.equal(await back(p), true);
+      await selected(p, '학교행사');
+      await text(p, '가상 학술팀').waitFor();
+      await button(p, '← 행사 목록으로').click();
+      assert.equal(await query.inputValue(), '가상 학술팀');
+      await isSelected(button(p, '강연'));
+      await isSelected(button(p, '다가오는 행사'));
+    });
+    await scenario('event integration deduplicates retry and clears a removed detail', async (p) => {
+      await tab(p, '학교행사').click();
+      await text(p, '서버에서 행사 정보를 불러오지 못해 예시 정보를 표시합니다.').waitFor();
+      assert.equal(await text(p, '서버에 연결하지 못해 예시 정보를 표시합니다.').count(), 0);
+      await button(p, '행사 상세 보기').first().click();
+      let reads = 0;
+      let release;
+      const waitForResponse = new Promise((resolve) => { release = resolve; });
+      await p.route('https://example.test/rest/v1/**', async (route) => {
+        const table = new URL(route.request().url()).pathname.split('/').at(-1);
+        const headers = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'apikey,authorization', 'Access-Control-Allow-Methods': 'GET' };
+        if (route.request().method() === 'OPTIONS') { await route.fulfill({ status: 204, headers }); return; }
+        if (table === 'school_events') { reads++; await waitForResponse; }
+        await route.fulfill({ status: 200, headers, json: LIVE_ROWS[table] });
+      });
+      await button(p, '다시 불러오기').evaluate((el) => { el.click(); el.click(); });
+      assert.equal(await button(p, '불러오는 중…').isDisabled(), true);
+      release();
+      await text(p, '검사 서버 행사').waitFor();
+      await absent(button(p, '← 행사 목록으로'));
+      await absent(text(p, '예시 정보 안내'));
+      assert.equal(reads, 1);
+    }, undefined, 'offline');
+  }
   await scenario('empty filter recovery, pinned notices and app information links', async (p) => {
     await tab(p, '학교행사').click();
     await p.getByRole('textbox', { name: '학교행사 검색' }).fill('검색결과가없는문자열');
     await text(p, '조건에 맞는 행사가 없습니다').waitFor();
     await button(p, '전체 일정 보기').click(); assert.equal(await button(p, '행사 상세 보기').count(), 7);
-    await button(p, '공지').click(); await text(p, '고정 · 가상 행사 운영 안내').waitFor();
+    await button(p, '공지').click(); await text(p, '가상 행사 운영 안내').waitFor();
     assert.equal(await button(p, '행사 상세 보기').count(), 2);
-    await tab(p, '내정보').click(); await button(p, 'Expo · MIT · 외부 링크 열기').click(); await button(p, '기기 앱 설정 열기').click();
+    await tab(p, '내정보').click(); await p.getByRole('link', { name: 'Expo · MIT · 외부 링크 열기' }).click(); await button(p, '기기 앱 설정 열기').click();
     const links = await p.evaluate(() => window.__campoLinks);
     assert.ok(links.includes('https://github.com/expo/expo')); assert.ok(links.includes('app-settings'));
   });
+  await scenario('Me legal and contact links report failures beside the row and licenses expand', async (p) => {
+    await tab(p, '내정보').click();
+    const privacy = 'https://stew0927-kr.github.io/campo-legal/privacy.html';
+    const terms = 'https://stew0927-kr.github.io/campo-legal/terms.html';
+    const contact = 'mailto:campo@gmail.com';
+    const legal = (name) => p.getByRole('link', { name: `${name} · 외부 링크 열기` });
+    const email = p.getByRole('link', { name: '문의처 campo@gmail.com' });
+    await email.waitFor();
+    assert.equal(await exactText(p, 'campo@gmail.com').count(), 1);
+    await p.evaluate((url) => { window.__campoFailedLink = url; }, privacy);
+    await legal('개인정보 처리방침').click();
+    const privacyError = legal('개인정보 처리방침').locator('..').getByRole('alert');
+    await privacyError.getByText(/링크를 열지 못했습니다/).waitFor();
+    await legal('이용약관').click(); await absent(privacyError);
+    await p.evaluate((url) => { window.__campoFailedLink = url; }, contact);
+    await email.click(); await email.locator('..').getByRole('alert').getByText(/이메일 앱을 열지 못했습니다/).waitFor();
+    assert.deepEqual(await p.evaluate(() => window.__campoLinks), [privacy, terms, contact]);
+    const licenses = button(p, '주요 사용 패키지 라이선스 전문 보기');
+    assert.equal(await licenses.getAttribute('aria-expanded'), 'false');
+    await licenses.click();
+    const collapse = button(p, '라이선스 전문 접기');
+    assert.equal(await collapse.getAttribute('aria-expanded'), 'true');
+    const lastLicense = p.getByRole('heading', { name: 'react-native-safe-area-context', exact: true });
+    await lastLicense.scrollIntoViewIfNeeded();
+    const bounds = await lastLicense.boundingBox();
+    const tabs = await tab(p, '내정보').boundingBox();
+    assert.ok(bounds && tabs && bounds.y + bounds.height < tabs.y);
+    await collapse.click(); await absent(lastLicense);
+  }, { width: 320, height: 568 });
+  await scenario('Me permission checks refresh on reentry and foreground without requesting GPS', async (p) => {
+    await p.evaluate(() => { window.__campoPermission = 'undetermined'; window.__campoPausePermission = true; });
+    await tab(p, '내정보').click();
+    await p.waitForFunction(() => Boolean(window.__campoFinishPermission));
+    assert.equal(await exactText(p, '확인 중').count(), 2);
+    assert.equal(await button(p, '권한 다시 확인').isDisabled(), true);
+    await p.evaluate(() => { window.__campoAppState('active'); window.__campoPausePermission = false; window.__campoFinishPermission(); });
+    await exactText(p, '미허용').first().waitFor();
+    assert.equal(await exactText(p, '미허용').count(), 2);
+    assert.equal(await p.evaluate(() => window.__campoPermissionReads), 1);
+
+    await p.evaluate(() => { window.__campoPermission = 'blocked'; window.__campoFailedLink = 'app-settings'; });
+    await button(p, '권한 다시 확인').click();
+    await text(p, '기기 설정에서 위치 권한을 허용해 주세요.').waitFor();
+    assert.equal(await exactText(p, '거절됨').count(), 2);
+    await button(p, '기기 앱 설정 열기').click(); await text(p, '기기 설정을 열지 못했습니다.').waitFor();
+    await p.evaluate(() => { window.__campoFailedLink = undefined; });
+    await button(p, '기기 앱 설정 열기').click(); await absent(text(p, '기기 설정을 열지 못했습니다.'));
+    await p.evaluate(() => { window.__campoAppState('background'); window.__campoPermission = 'granted'; window.__campoAppState('active'); });
+    await text(p, '지도에서 현재 위치 안내를 사용할 수 있습니다.').waitFor();
+    assert.equal(await exactText(p, '허용됨').count(), 2);
+
+    await tab(p, '논술').click(); await selected(p, '논술');
+    await p.evaluate(() => { window.__campoPermission = 'error'; });
+    await tab(p, '내정보').click(); await text(p, '위치 권한을 확인하지 못했습니다.').waitFor();
+    assert.equal(await exactText(p, '확인 불가').count(), 2);
+    assert.equal(await p.evaluate(() => window.__campoPermissionRequests ?? 0), 0);
+  });
   await scenario('walking preferences update real map controls and denied GPS stays manual', async (p) => {
-    await tab(p, '내정보').click(); await button(p, '휠체어 보행을 기본으로 설정').click();
+    await tab(p, '내정보').click(); await p.getByRole('radio', { name: '휠체어 보행', exact: true }).click();
     await tab(p, '지도·길찾기').click(); await button(p, '길찾기').click();
     assert.equal(await button(p, '휠체어').getAttribute('aria-selected'), 'true');
     await button(p, '길찾기 닫기').click(); await text(p, '가장 가까운 화장실').waitFor();
@@ -261,6 +769,32 @@ try {
     assert.equal(await toggle(p).count(), 0);
     await button(p, '건물 목록').click();
     await button(p, /^제1공학관, /).waitFor();
+  });
+  await scenario('Me default mode survives reload and stays separate from an open map route', async (p) => {
+    const settingsFile = 'fixture://campo-default-mode-v1.txt';
+    await tab(p, '내정보').click();
+    await radio(p, '휠체어 보행').click(); await radio(p, '계단 회피').click();
+    await checked(radio(p, '계단 회피'), true);
+    await p.getByRole('heading', { name: '계단 회피', exact: true }).waitFor();
+    await p.waitForFunction((path) => localStorage.getItem(path) === 'step_free', settingsFile);
+    await p.reload();
+    await button(p, '길찾기').click(); await onlyMode(p, '계단 없는 길');
+    await button(p, '길찾기 닫기').click();
+
+    await useDemo(p, '실내·계단·엘리베이터 시험', '정문 → 가상 408호 선택');
+    await button(p, '길찾기').click(); await text(p, '검사 경로 좌표').waitFor();
+    await button(p, '가장 빠른 길').click(); await onlyMode(p, '가장 빠른 길');
+    await tab(p, '내정보').click(); await radio(p, '계단 회피').waitFor();
+    await checked(radio(p, '계단 회피'), true);
+    await radio(p, '휠체어 보행').click(); await checked(radio(p, '휠체어 보행'), true);
+    await tab(p, '지도·길찾기').click(); await text(p, '검사 경로 좌표').waitFor();
+    await onlyMode(p, '가장 빠른 길');
+    await back(p); await back(p);
+    await button(p, '길찾기').click(); await onlyMode(p, '휠체어');
+
+    await p.waitForFunction((path) => localStorage.getItem(path) === 'wheelchair', settingsFile);
+    await p.evaluate((path) => localStorage.setItem(path, 'unknown-mode'), settingsFile);
+    await p.reload(); await button(p, '길찾기').click(); await onlyMode(p, '가장 빠른 길');
   });
   await scenario('granted GPS centres the map and can become the start', async (p) => {
     await p.evaluate(() => { window.__campoGps = { lat: 37.5572, lng: 127.045 }; });
@@ -314,7 +848,7 @@ try {
     await button(p, '도착: 검색해서 선택해 주세요').click();
     await saved().click();
     await text(p, '출발지와 목적지가 같습니다.').waitFor();
-    await tab(p, '내정보').click(); await button(p, '즐겨찾기에서 삭제').click();
+    await tab(p, '내정보').click(); await button(p, '제1공학관 출입구 즐겨찾기 해제').click();
     await text(p, '아직 담은 항목이 없습니다.').waitFor();
     await p.waitForFunction(() => {
       const data = localStorage.getItem('fixture://campo-favorites-v1-0.json');
@@ -412,16 +946,17 @@ try {
     await button(p, 'A동 4층').click(); await text(p, 'A동 · 4층').waitFor(); await text(p, '검사 실내: bldg_A 4층').waitFor();
     assert.equal(await toggle(p).count(), 0);
     await button(p, '휠체어').click(); assert.equal(await button(p, '휠체어').getAttribute('aria-selected'), 'true'); await text(p, '검사 경로 좌표').waitFor();
-    await tab(p, '논술').click(); await button(p, '고사장 상세 보기').first().click(); await handoffSearch(p, '가상 시험관 가상 301호');
+    await tab(p, '논술').click(); await button(p, '고사장 상세 보기').first().click(); await handoffSearch(p, '가상 시험관 가상 301호', '고사장 길찾기');
     await text(p, '한양대학교 서울캠퍼스').waitFor();
     await absent(text(p, '개발용 가상 경로입니다.'));
   });
   await scenario('intercepted public server rows appear in existing tabs and photos reach the map', async (p) => {
     await text(p, '서버 공개 사진 1장을 읽었습니다').waitFor();
-    await tab(p, '논술').click(); await text(p, '검사 서버 논술').waitFor(); await text(p, '서버 공개 데이터를 표시합니다').waitFor();
+    await tab(p, '논술').click(); await text(p, '검사 서버 논술').waitFor(); await absent(text(p, '예시 정보 안내'));
     assert.equal(await text(p, '차기 시즌 프로토타입').count(), 0);
-    await button(p, '고사장 상세 보기').click(); await handoffSearch(p, '검사 고사관 101호');
-    await tab(p, '축제').click(); await text(p, '검사 서버 출연진').waitFor(); await text(p, '검사 서버 부스').waitFor();
+    await button(p, '고사장 상세 보기').click(); await handoffSearch(p, '검사 고사관 101호', '고사장 길찾기');
+    await tab(p, '축제').click(); await text(p, '검사 서버 출연진').waitFor(); await absent(text(p, '예시 정보 안내'));
+    await button(p, '부스').click(); await text(p, '검사 서버 부스').waitFor();
     await button(p, '부스 상세 보기').click(); await handoffSearch(p, '검사 축제관');
     await tab(p, '학교행사').click(); await text(p, '검사 서버 행사').waitFor(); await button(p, '행사 상세 보기').click(); await handoffSearch(p, '검사 행사관');
     await tab(p, '내정보').click(); await text(p, '콘텐츠는 서버 공개 데이터입니다').waitFor();
@@ -430,23 +965,53 @@ try {
     await text(p, '서버에 공개된 한양대 사진이 없습니다').waitFor();
     await tab(p, '논술').click(); await text(p, '서버에 공개된 논술 일정이 없습니다').waitFor();
     await tab(p, '축제').click(); await text(p, '공개된 축제 정보가 없습니다').waitFor();
-    await tab(p, '학교행사').click(); await text(p, '서버에 공개된 학교행사가 없습니다').waitFor();
+    await tab(p, '학교행사').click(); await text(p, '공개된 학교행사가 아직 없습니다.').waitFor();
     assert.equal(await text(p, '가상 입학설명회').count(), 0);
   }, undefined, 'empty');
+  await scenario('essay published rows and empty states', async (p) => {
+    await tab(p, '논술').click(); await text(p, '검사 서버 논술').waitFor();
+    await absent(text(p, '예시 정보 안내'));
+    await button(p, '고사장 상세 보기').click();
+    await absent(text(p, '예시'));
+    await handoffSearch(p, '검사 고사관 101호', '고사장 길찾기');
+  }, undefined, 'live');
+  await scenario('essay empty public content', async (p) => {
+    await tab(p, '논술').click(); await text(p, '서버에 공개된 논술 일정이 없습니다').waitFor();
+    await absent(text(p, '예시 정보 안내'));
+    await absent(button(p, '고사장 상세 보기'));
+  }, undefined, 'empty');
   await scenario('failed public reads show explicit demo fallback and remain retryable', async (p) => {
-    await text(p, '사진 서버에 연결하지 못했습니다').waitFor(); await tab(p, '논술').click();
-    await text(p, '서버에 연결하지 못해 시연용 데이터를 표시합니다').waitFor(); await text(p, '가상 인문계열 오전').waitFor();
-    await button(p, '서버 다시 조회').click(); await text(p, '서버에 연결하지 못해 시연용 데이터를 표시합니다').waitFor();
-    assert.equal(await text(p, '서버 공개 데이터를 표시합니다').count(), 0);
+    await text(p, '사진 서버에 연결하지 못했습니다').waitFor();
+    await tab(p, '논술').click();
+    await text(p, '예시 정보 안내').waitFor(); await text(p, '가상 인문계열 오전').waitFor();
+    const notice = p.getByText(/서버에 연결하지 못해 예시 정보를 표시합니다/);
+    assert.equal(await notice.count(), 1);
+    assert.equal((await notice.textContent()).match(/서버에 연결/g)?.length, 1);
+    await button(p, '다시 불러오기').click();
+    const loading = button(p, '불러오는 중…');
+    await loading.waitFor(); assert.equal(await loading.isDisabled(), true);
+    await button(p, '다시 불러오기').waitFor(); assert.equal(await notice.count(), 1);
   }, undefined, 'offline');
+  await scenario('essay retry replaces examples and coalesces rapid taps', async (p) => {
+    await tab(p, '논술').click(); await text(p, '예시 정보 안내').waitFor();
+    let requests = 0;
+    p.on('request', (request) => {
+      if (request.method() === 'GET' && new URL(request.url()).pathname === '/rest/v1/essay_sessions') requests++;
+    });
+    await button(p, '다시 불러오기').evaluate((element) => { element.click(); element.click(); });
+    const loading = button(p, '불러오는 중…');
+    await loading.waitFor(); assert.equal(await loading.isDisabled(), true);
+    await text(p, '검사 서버 논술').waitFor(); await absent(text(p, '예시 정보 안내'));
+    assert.equal(requests, 1);
+  }, undefined, 'retry');
   await scenario('photo outage does not replace successful public content with demo data', async (p) => {
     await text(p, '사진 서버에 연결하지 못했습니다').waitFor(); await tab(p, '논술').click(); await text(p, '검사 서버 논술').waitFor();
-    await text(p, '서버 공개 데이터를 표시합니다').waitFor();
+    await absent(text(p, '예시 정보 안내'));
   }, undefined, 'photo-error');
   await scenario('cross-tab destination clears a pending map selection', async (p) => {
     await button(p, '길찾기').click(); await button(p, /^출발:/).click(); await button(p, '지도에서 출발 선택').click(); await button(p, '지도 선택 취소').waitFor();
     await tab(p, '논술').click(); await button(p, '고사장 상세 보기').first().click();
-    await handoffSearch(p, '가상 시험관 가상 301호');
+    await handoffSearch(p, '가상 시험관 가상 301호', '고사장 길찾기');
     assert.equal(await button(p, '지도 선택 취소').count(), 0);
     await button(p, '출발: 검색해서 선택해 주세요').waitFor();
     await button(p, '도착: 검색해서 선택해 주세요').waitFor();
@@ -454,7 +1019,7 @@ try {
   });
   await scenario('nonexistent server destination never becomes an engine endpoint', async (p) => {
     await tab(p, '논술').click(); await button(p, '고사장 상세 보기').click();
-    await handoffSearch(p, '검사 고사관 101호');
+    await handoffSearch(p, '검사 고사관 101호', '고사장 길찾기');
     await text(p, '연결된 지도 지점이 아직 없습니다').waitFor();
     await button(p, '도착: 검색해서 선택해 주세요').waitFor();
     assert.equal(await button(p, '길찾기').isDisabled(), true);
@@ -594,7 +1159,7 @@ try {
   await scenario('buildings: no switch; mapped buildings are tappable on the plain map, not while picking a point or navigating', async (p) => {
     await useDemo(p, '실내·계단·엘리베이터 시험');
     assert.equal(await toggle(p).count(), 0); await text(p, '검사 건물 강조 3곳').waitFor();
-    await text(p, '파란 테두리 건물을 누르면 층을 골라 실내를 볼 수 있어요.').waitFor();
+    assert.equal(await button(p, '건물 목록').isEnabled(), true);
     assert.equal(await button(p, /^검사 건물 누르기:/).count(), 3);
     // Picking a point on the map: buildings neither highlight nor take taps.
     await button(p, '길찾기').click(); await button(p, /^출발:/).click(); await button(p, '지도에서 출발 선택').click(); await text(p, '지도를 움직여 위치를 지정하세요').waitFor();
@@ -638,10 +1203,11 @@ try {
     // No floor chip is current when the floor is unknown.
     await isSelected(button(p, 'B동 1층'), false); await isSelected(button(p, 'B동 2층'), false);
   }, undefined, null, 'fixture=edge');
-  await scenario('real data without indoor buildings: the sheet explains and the building list stays disabled', async (p) => {
+  await scenario('server campus without indoor buildings explains the missing data and hides the building list', async (p) => {
     await text(p, '등록된 실내 건물·층 데이터가 없습니다').waitFor(); await text(p, '검사 건물 강조 0곳').waitFor();
-    assert.equal(await button(p, '건물 목록').isDisabled(), true); await absent(button(p, /^검사 건물 누르기:/));
-  });
+    await absent(button(p, '건물 목록')); await absent(button(p, /^검사 건물 누르기:/));
+    await absent(text(p, '오프라인 지도 사용 중'));
+  }, undefined, 'outdoor-map');
 
   /* ---------- 4. Nearest restroom ---------- */
   const restroomRows = (p) => searchSheet(p).getByRole('button', { name: /^A동 4층 .*화장실, / });
@@ -797,25 +1363,25 @@ try {
   });
   await scenario('roadview: open, move by index, full screen, close and back key, step bubbles', async (p) => {
     await useDemo(p, '실내·실외 로드뷰 시험', '정문 → 가상 201호 강의실'); await text(p, '검사 경로 좌표').waitFor();
-    // 13 scenes: the 8 step points, the 2F hall the route passes mid-step and 4 photo points within 18 m of the route (routeAlongPhotos).
+    // Nine scenes: the route steps and the 2F hallway passed within a step. Off-route photos are excluded.
     await button(p, '로드뷰로 보기').click(); const rv = roadview(p); await rv.waitFor();
-    await rv.getByText('1 / 13 · 가상 정문').waitFor(); assert.equal(await button(p, '이전 단계').isDisabled(), true);
-    for (let i = 2; i <= 13; i++) { await button(p, '다음 단계').click(); await rv.getByText(new RegExp(`^${i} / 13 · `)).waitFor(); }
-    assert.equal(await button(p, '다음 단계').isDisabled(), true); await button(p, '이전 단계').click(); await rv.getByText(/^12 \/ 13 · /).waitFor();
+    await rv.getByText('1 / 9 · 가상 정문').waitFor(); assert.equal(await button(p, '이전 단계').isDisabled(), true);
+    for (let i = 2; i <= 9; i++) { await button(p, '다음 단계').click(); await rv.getByText(new RegExp(`^${i} / 9 · `)).waitFor(); }
+    assert.equal(await button(p, '다음 단계').isDisabled(), true); await button(p, '이전 단계').click(); await rv.getByText(/^8 \/ 9 · /).waitFor();
     await button(p, '전체화면으로 보기').click(); await absent(rv.getByText(/^검사 미니 지도/));
     await button(p, '분할 화면으로 돌아가기').click(); await rv.getByText(/^검사 미니 지도/).waitFor();
     await button(p, '로드뷰 닫기').click(); await absent(roadview(p));
-    await button(p, '로드뷰로 보기').click(); await roadview(p).getByText('1 / 13 · 가상 정문').waitFor();
+    await button(p, '로드뷰로 보기').click(); await roadview(p).getByText('1 / 9 · 가상 정문').waitFor();
     assert.equal(await back(p), true); await absent(roadview(p)); await text(p, '검사 경로 좌표').waitFor();
     // A step with a photo opens a bubble on the map; the bubble opens the roadview at that step.
     await button(p, /^3단계\. .*눌러서 지도에서 사진 보기$/).click(); await text(p, '검사 말풍선').waitFor();
-    await p.getByLabel('검사 로드뷰 말풍선').getByRole('button').click(); await roadview(p).getByText(/^3 \/ 13 · /).waitFor();
+    await p.getByLabel('검사 로드뷰 말풍선').getByRole('button').click(); await roadview(p).getByText(/^3 \/ 9 · /).waitFor();
     await button(p, '로드뷰 닫기').click(); await absent(text(p, '검사 말풍선'));
     // A point passed twice on the way (steps 6 and 7) asks which step to show.
     await button(p, '검사 경로 사진 묶음: 6단계 / 7단계').click();
     assert.equal(await p.getByLabel('검사 로드뷰 말풍선').getByRole('button').count(), 2);
     assert.equal(await back(p), true); await absent(text(p, '검사 말풍선'));
-    await button(p, '검사 경로 사진 묶음: 6단계 / 7단계').click(); await button(p, '7단계 로드뷰 보기').click(); await roadview(p).getByText(/^9 \/ 13 · /).waitFor();
+    await button(p, '검사 경로 사진 묶음: 6단계 / 7단계').click(); await button(p, '7단계 로드뷰 보기').click(); await roadview(p).getByText(/^7 \/ 9 · /).waitFor();
   });
   await scenario('roadview round trip: 가는 길 / 오는 길 frames and the two-way bubble', async (p) => {
     await useDemo(p, '실내·실외 로드뷰 시험', '왕복 예시: 정문 ↔ 가상 본관 앞'); await checked(roundTrip(p), true);
@@ -834,15 +1400,15 @@ try {
   });
   await scenario('roadview branch: other directions at a fork, chosen per point and reset on reopen', async (p) => {
     await useDemo(p, '실내·실외 로드뷰 시험', '갈림길 예시: 정문 → 가상 중앙 광장');
-    await button(p, '로드뷰로 보기').click(); const rv = roadview(p); await rv.getByText(/^1 \/ 4 · /).waitFor(); // 4th scene: a restroom photo within 18 m of the route.
-    await button(p, '다음 단계').click(); await rv.getByText('2 / 4 · 가상 본관 앞 갈림길').waitFor();
+    await button(p, '로드뷰로 보기').click(); const rv = roadview(p); await rv.getByText(/^1 \/ 3 · /).waitFor();
+    await button(p, '다음 단계').click(); await rv.getByText('2 / 3 · 가상 본관 앞 갈림길').waitFor();
     const others = button(p, '이 지점 다른 방향 사진 3장');
     assert.equal(await others.getAttribute('aria-expanded'), 'false'); await others.click(); assert.equal(await others.getAttribute('aria-expanded'), 'true');
     const chips = rv.getByRole('button', { name: /° 방향 사진$/ }); assert.equal(await chips.count(), 4);
     await isSelected(button(p, '서쪽 270° 방향 사진')); await rv.getByText(/^검사 미니 지도: .* · 서쪽 270°/).waitFor();
     await button(p, '북쪽 0° 방향 사진').click(); await isSelected(button(p, '북쪽 0° 방향 사진')); await isSelected(button(p, '서쪽 270° 방향 사진'), false);
     await rv.getByText(/^검사 미니 지도: .* · 북쪽 0°/).waitFor(); await rv.getByText('북쪽 0° 방향을 보고 있습니다', { exact: false }).first().waitFor();
-    await button(p, '다음 단계').click(); await rv.getByText(/^3 \/ 4 · /).waitFor(); await absent(button(p, /° 방향 사진$/));
+    await button(p, '다음 단계').click(); await rv.getByText(/^3 \/ 3 · /).waitFor(); await absent(button(p, /° 방향 사진$/));
     await button(p, '이전 단계').click(); await rv.getByText(/^검사 미니 지도: .* · 북쪽 0°/).waitFor();
     await button(p, '로드뷰 닫기').click(); await button(p, '로드뷰로 보기').click(); await button(p, '다음 단계').click();
     await roadview(p).getByText(/^검사 미니 지도: .* · 서쪽 270°/).waitFor();
@@ -860,7 +1426,9 @@ try {
     await useDemo(p, '실내·실외 로드뷰 시험', '정문 → 가상 201호 강의실');
     await button(p, /^3단계\. .*눌러서 지도에서 사진 보기$/).click(); await text(p, '검사 말풍선').waitFor();
     await button(p, '계단 없는 길').click(); await onlyMode(p, '계단 없는 길'); await absent(text(p, '검사 말풍선'));
-    await button(p, '검사 경로 사진 묶음: 1단계').click(); await text(p, '검사 말풍선').waitFor();
+    await button(p, '검사 경로 사진 묶음: 1단계').click(); await roadview(p).getByText(/^1 \/ 9 · 가상 정문$/).waitFor();
+    await button(p, '로드뷰 닫기').click();
+    await button(p, /^3단계\. .*눌러서 지도에서 사진 보기$/).click(); await text(p, '검사 말풍선').waitFor();
     await roundTrip(p).click(); await absent(text(p, '검사 말풍선'));
     await button(p, '로드뷰로 보기').click(); await roadview(p).getByText(/^가는 길 · 1 \/ /).waitFor();
   });
@@ -985,18 +1553,99 @@ try {
     assert.equal(await sheet.locator('img').count(), 0);
     await button(p, '닫기').click(); await text(p, '시트 닫힘').waitFor();
   });
+  for (const size of [{ width: 320, height: 568, fontScale: 1.6 }, { width: 360, height: 800 }, { width: 393, height: 852 }, { width: 412, height: 915 }]) {
+    await scenario(`essay layout ${size.width}dp font ${size.fontScale ?? 1}`, async (p) => {
+      if (size.fontScale) await p.evaluate((scale) => { window.__campoFontScale = scale; window.dispatchEvent(new Event('resize')); }, size.fontScale);
+      await tab(p, '논술').click();
+      await button(p, '고사장 상세 보기').first().click();
+      const backButton = button(p, '시험 목록으로');
+      assert.ok((await backButton.boundingBox()).y >= 0);
+      const route = button(p, '고사장 길찾기');
+      const star = button(p, '즐겨찾기 추가');
+      const routeBox = await route.boundingBox();
+      const starBox = await star.boundingBox();
+      assert.ok(routeBox.height >= 44 && starBox.height >= 44 && starBox.width >= 44);
+      if (size.width < 380 || size.fontScale) assert.ok(starBox.y >= routeBox.y + routeBox.height);
+      else assert.equal(starBox.y, routeBox.y);
+      const last = p.getByRole('checkbox', { name: /고사실·준비물 확인/ });
+      await last.click(); await checked(last, true);
+      const geometry = await p.evaluate(() => {
+        const finalRow = [...document.querySelectorAll('[role=checkbox]')].at(-1).getBoundingClientRect();
+        const tabBar = document.querySelector('[role=tab]').getBoundingClientRect();
+        return { bottom: finalRow.bottom, tabTop: tabBar.top, bodyWidth: document.body.scrollWidth };
+      });
+      assert.ok(geometry.bottom <= geometry.tabTop && geometry.bodyWidth <= size.width, JSON.stringify(geometry));
+    }, size);
+  }
   for (const size of [{ width: 320, height: 568 }, { width: 360, height: 760 }, { width: 393, height: 850 }, { width: 412, height: 900 }, { width: 1024, height: 1366 }, { width: 320, height: 568, fontScale: 1.6 }]) {
     await scenario(`layout ${size.width}x${size.height} font ${size.fontScale ?? 1}`, async (p) => {
       if (size.fontScale) await p.evaluate((scale) => { window.__campoFontScale = scale; window.dispatchEvent(new Event('resize')); }, size.fontScale);
       let i = 0;
       for (const name of ['지도·길찾기', '논술', '축제', '학교행사', '내정보']) {
         await tab(p, name).click(); await selected(p, name);
+        if (name === '지도·길찾기') await button(p, '장소 검색 열기').waitFor();
+        else await p.getByRole('heading', { name: name === '논술' ? '논술 안내' : name, exact: true }).waitFor();
         const metrics = await p.evaluate(() => ({ width: innerWidth, height: innerHeight, bodyWidth: document.body.scrollWidth, bodyHeight: document.body.scrollHeight, tabs: [...document.querySelectorAll('[role=tab]')].map((el) => { const r = el.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height }; }) }));
         assert.ok(metrics.bodyWidth <= size.width + 1, JSON.stringify(metrics));
         assert.ok(metrics.bodyHeight <= size.height + 1, JSON.stringify(metrics));
         assert.equal(metrics.tabs.length, 5);
         for (const rect of metrics.tabs) { assert.ok(rect.width >= 44 && rect.height >= 44, JSON.stringify(rect)); assert.ok(rect.x >= -1 && rect.x + rect.width <= size.width + 1 && rect.y + rect.height <= size.height + 1, JSON.stringify(rect)); }
+        if (name === '지도·길찾기' && size.fontScale) {
+          assert.equal(await tab(p, '학교행사').textContent(), '행사');
+          const controls = await Promise.all([
+            button(p, '장소 검색 열기'), button(p, '길찾기'), button(p, '가장 가까운 화장실 찾기'),
+            p.getByRole('switch', { name: '축제 지도' }),
+          ].map((item) => item.boundingBox()));
+          for (const action of [button(p, /^3D 보기/), button(p, '내 위치로 이동')]) {
+            const box = await action.boundingBox();
+            assert.ok(box && box.width >= 44 && box.height >= 44);
+            for (const control of controls) {
+              assert.ok(control && (box.x >= control.x + control.width || box.x + box.width <= control.x
+                || box.y >= control.y + control.height || box.y + box.height <= control.y), JSON.stringify({ box, control }));
+            }
+          }
+          const notice = await text(p, '오프라인 지도 사용 중').boundingBox();
+          const refresh = await button(p, '지도 새로고침').boundingBox();
+          assert.ok(notice && refresh && notice.y + notice.height <= refresh.y);
+        }
+        if (name === '축제') {
+          await button(p, 'DAY 2 · 10/2(금)').click();
+          const hours = exactText(p, '10:00 ~ 20:00').first();
+          await hours.waitFor();
+          const hourBox = await hours.boundingBox();
+          assert.ok(hourBox.width > 100 && hourBox.x + hourBox.width <= size.width);
+          assert.equal(await hours.evaluate((el) => el.scrollWidth <= el.clientWidth + 1), true);
+          await button(p, '부스').first().click();
+          const map = p.getByLabel('부스 배치도 미니 지도', { exact: true });
+          const box = await map.boundingBox();
+          assert.ok(box.height >= 200 && box.x + box.width <= size.width);
+        }
         await p.screenshot({ path: join(output, `${size.width}-${size.height}-${size.fontScale ?? 1}-tab-${i++}.png`) });
+        if (name === '학교행사') {
+          const category = button(p, '공지');
+          await category.waitFor();
+          const chip = await category.boundingBox();
+          assert.ok(chip.width >= 44 && chip.height >= 44 && chip.x >= 0 && chip.x + chip.width <= size.width);
+          await button(p, '행사 상세 보기').first().click();
+          const directions = button(p, '여기까지 길찾기');
+          await directions.scrollIntoViewIfNeeded();
+          const action = await directions.boundingBox();
+          const nav = await tab(p, name).boundingBox();
+          assert.ok(action.height >= 44 && action.y + action.height <= nav.y + 1);
+          await text(p, '등록된 공식 원문 링크가 없습니다.').scrollIntoViewIfNeeded();
+          await p.screenshot({ path: join(output, `${size.width}-${size.height}-${size.fontScale ?? 1}-event-detail.png`) });
+        }
+        if (name === '내정보') {
+          const meLink = p.getByRole('link', { name: '문의처 campo@gmail.com' });
+          await meLink.scrollIntoViewIfNeeded();
+          const row = await meLink.boundingBox();
+          const caption = await exactText(p, 'campo@gmail.com').boundingBox();
+          assert.ok(row && caption && row.height >= 44 && row.x <= caption.x && caption.x + caption.width <= row.x + row.width);
+          const disclosure = button(p, '주요 사용 패키지 라이선스 전문 보기');
+          await disclosure.scrollIntoViewIfNeeded();
+          const bounds = await disclosure.boundingBox();
+          assert.ok(bounds && bounds.y + bounds.height <= metrics.tabs[0].y);
+        }
       }
     }, size);
   }

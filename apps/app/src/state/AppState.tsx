@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, useSyncExternalStore, type Dispatch, type ReactNode } from 'react';
+import type { DefaultModeStorage } from './deviceDefaultMode.ts';
 import type { FavoritesStorage } from './favoritesStorage.ts';
 import { appReducer, INITIAL_STATE, type Action, type AppState, type Tab } from './model.ts';
 /**
@@ -35,8 +36,33 @@ interface StateContext extends Omit<Actions, 'store'> {
   state: AppState;
 }
 const Context = createContext<Actions | null>(null);
-export function AppStateProvider({ children, initialState = INITIAL_STATE, favoritesStorage }: { children: ReactNode; initialState?: AppState; favoritesStorage?: FavoritesStorage }) {
+export function AppStateProvider({ children, initialState = INITIAL_STATE, favoritesStorage, defaultModeStorage }: {
+  children: ReactNode; initialState?: AppState; favoritesStorage?: FavoritesStorage; defaultModeStorage?: DefaultModeStorage;
+}) {
   const [store] = useState(() => createStore(initialState));
+  useEffect(() => {
+    if (!defaultModeStorage) return;
+    let active = true;
+    let changed = false;
+    let last = store.get().defaultMode;
+    let pending = defaultModeStorage.read().then((saved) => {
+      if (!active || changed || saved === null || saved === last) return;
+      last = saved;
+      store.dispatch({ type: 'mode', mode: saved });
+    }).catch(() => {
+      if (__DEV__) console.warn('기기에 저장된 기본 이동 방식을 읽지 못했습니다.');
+    });
+    const stop = store.subscribe(() => {
+      const mode = store.get().defaultMode;
+      if (mode === last) return;
+      last = mode;
+      changed = true;
+      pending = pending.then(() => defaultModeStorage.write(mode)).catch(() => {
+        if (__DEV__) console.warn('기본 이동 방식을 기기에 저장하지 못했습니다.');
+      });
+    });
+    return () => { active = false; stop(); };
+  }, [defaultModeStorage, store]);
   useEffect(() => {
     if (!favoritesStorage) return;
     let active = true;
@@ -76,9 +102,10 @@ export function AppStateProvider({ children, initialState = INITIAL_STATE, favor
     return () => { if (backHandlers.get(tab) === callback) backHandlers.delete(tab); };
   }, [store, backHandlers]);
   const handleBack = useCallback(() => {
-    const tab = store.get().tab;
+    const { tab, returnTab } = store.get();
     const callback = backHandlers.get(tab);
     if (callback) { callback(); return true; }
+    if (tab === '지도·길찾기' && returnTab) { store.dispatch({ type: 'returnFromMap' }); return true; }
     if (tab !== '지도·길찾기') { store.dispatch({ type: 'tab', tab: '지도·길찾기' }); return true; }
     return false;
   }, [store, backHandlers]);
