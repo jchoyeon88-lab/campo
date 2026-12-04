@@ -260,3 +260,13 @@ const result = draftOverlayFromPhoto(image, {
 - **수정**: 모든 소스·레이어를 늘 마운트하고 자료만 바꾼다(`EMPTY`). `beforeId`는 줌 단계마다 생기고 없어지는 건물 이름 레이어에만 남겨 늘 마운트된 `app-place-dots` 아래에 끼운다(`NAMES_BELOW`).
 - **축제 부스 누르기**: 부스 Feature에도 가까운 게이트의 `gate_id`가 붙으므로, 게이트가 있는 부스를 누르면 부스 시트 대신 게이트가 골라졌다. `festivalPressTarget`이 부스를 먼저 본다.
 - **예시 데이터**: `festival-overlay.json`에 부스 `booth-mallang-slime`(말랑하냥 : 수제 슬라임 공방, 애지문·사자상 앞, 4 m × 3 m, GATE C)과 장소 `stage-main`(메인 무대(노천극장))을 넣었다(자리는 대략, 편집기에서 확인). 날짜별 상세 예시는 `supabase/examples/festival_booth_mallang.sql`(README 참고).
+
+## 한마당 주점 천막 13칸(2026-12-04, feat/hanmadang-pub-booths)
+
+hyu_festival 인스타그램 「한마당 주점」 배치표 **DAY 1(2026-10-01, 13팀)·DAY 2(2026-10-02, 11팀)** 를 지도에 옮겼다.
+
+- **블록**: 5 m × 3 m 천막 13칸. `id`는 무리별로 `booth-hanmadang-a1…a3`(한마당 잔디광장 동쪽 길의 비스듬한 줄), `b1`(그 줄 옆 한 칸), `c1…c5`(우체국 앞 광장의 두 줄), `d1`(광장 동쪽 한 칸), `e1…e3`(학생복지관 서쪽 길의 한 줄). 모두 `zone: "한마당 주점"`, `category: "food"`, 색은 한 가지 차분한 값(`#A16207`)으로 맞췄다(부스마다 색이 돌아가며 바뀌지 않게).
+- **이름은 날짜별**: 같은 천막 자리를 1일차와 2일차에 다른 팀이 쓴다. 그래서 블록 이름은 `한마당 주점` 하나로 두고 `number`도 비운다. 날짜별 「번호. 팀 이름」은 `festival_booth_entries`(`supabase/examples/festival_hanmadang_pubs.sql`)에 넣는다 — 앱 부스 시트의 `1일차`·`2일차` 칩이 그 줄을 고른다(`features/festival/boothInfo.ts`).
+- **2일차에 쓰지 않는 두 자리**(`d1`·`e3`)는 2일차 줄을 `closed`로 넣어 시트가 「이날은 운영하지 않습니다」로 안내한다.
+- **자리**: 사람이 배치표를 보고 대략 잡았다(`sources`의 photo 항목). 건물 폴리곤(`buildings/*/building.geojson`)과 겹치는 칸은 없고, 천막끼리 0.5 m·건물 벽에서 1 m 이상 떨어져 있다. `apps/app/test/hanmadangPubs.test.ts`가 이 겹침·간격·크기와 날짜별 이름표를 검사한다(빌드 전 확인: `npm test`).
+- 파일은 `draft: true`로 둔다. 편집기(축제 켜짐)에서 자리를 확인한 뒤 저장하면 `draft`가 꺼진다.

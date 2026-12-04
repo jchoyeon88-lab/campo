@@ -34,3 +34,24 @@
 
 - PostgreSQL 16에 0001~0009를 적용하고(Supabase `auth`·`storage` 최소 대체) 이 SQL을 세 번 실행해 같은 줄 2개(시드 축제, 날짜 2일)만 남는 것, 공개 축제가 없는 DB에서는 예시 축제와 날짜 3일·줄 3개(3일차 쉬는 날)를 만드는 것, `anon` 역할(RLS)로 모두 읽히는 것을 확인했습니다.
 - 그때 `anon`으로 읽은 줄이 `apps/app/test/fixtures/mallangBoothRows.json`이고, 앱 단위 테스트(`apps/app/test/festivalBoothExample.test.ts`)·관리자 테스트(`admin/test/boothEntries.test.ts`)·화면 검수(`apps/app/test/uiHarness`의 `festival booth sheet` 시나리오)가 이 줄을 씁니다.
+
+## 한마당 주점 13칸의 날짜별 이름 (`festival_hanmadang_pubs.sql`)
+
+hyu_festival 「한마당 주점」 배치표(DAY 1 13팀 · DAY 2 11팀)를 지도 블록과 이어 붙이는 예시입니다. 같은 천막 자리를 날마다 다른 팀이 쓰므로, 지도 블록은 이름 없이(`한마당 주점`) 두고 **날짜별 「번호. 팀 이름」만** 이 표에 넣습니다. 상세 글·사진은 넣지 않습니다(안내 이미지에 없는 내용을 지어내지 않습니다).
+
+| 어디 | 무엇 |
+|---|---|
+| `data/campuses/hanyang-seoul-festival/festival-overlay.json` | 천막 13칸 `booth-hanmadang-a1…a3`·`b1`·`c1…c5`·`d1`·`e1…e3`(5 m × 3 m, 한마당 잔디광장 동쪽 길·우체국 앞 광장·학생복지관 서쪽 길) |
+| `festival_hanmadang_pubs.sql` | 1일차 13줄 + 2일차 11줄 + 2일차에 쓰지 않는 두 자리(`d1`·`e3`)의 쉬는 날 줄 |
+
+### 순서
+
+1. `0009_festival_booth_entries.sql`까지 실행되어 있어야 합니다.
+2. SQL Editor에 `festival_hanmadang_pubs.sql`을 붙여 넣고 실행합니다. 이름에 「애국한양응원제」·「오름」이 들어간 공개 축제 → 2026-10-01~10-02 공개 축제 → (둘 다 없으면) 2026-10-01~10-02 「예시 축제(한마당 주점 확인용)」를 골라 붙입니다. 결과 알림(`NOTICE`)에 어느 축제·날짜에 붙였는지 나옵니다.
+3. 앱 메인 지도에서 `축제` 칩을 켜고 한마당 쪽 천막을 누릅니다 → 시트 제목이 `1일차`에는 `1. 오렌지볼`, `2일차` 칩에서는 `1. TIME`처럼 바뀝니다. 2일차에 `d1`·`e3` 자리는 「이날은 운영하지 않습니다」입니다.
+4. 되돌리기: `delete from public.festival_booth_entries where booth_key like 'booth-hanmadang-%';` (예시 축제를 만들었다면 파일 머리말의 두 번째 줄도 실행).
+
+### 확인한 것
+
+- 0001~0009를 적용한 Postgres(WASM, Supabase `auth`·`storage` 최소 대체)에서 이 SQL을 세 번 실행해 줄 26개(1일차 13 · 2일차 13 중 쉬는 날 2)만 남는 것, 같은 자리에 두 줄이 겹치지 않는 것, `anon` 역할(RLS)로 26줄이 모두 읽히고 한 줄을 비공개로 바꾸면 25줄로 줄어드는 것, 머리말의 되돌리기 SQL로 0줄이 되는 것을 확인했습니다.
+- 그때 `anon`으로 읽은 줄이 `apps/app/test/fixtures/hanmadangBoothRows.json`이고, `apps/app/test/hanmadangPubs.test.ts`가 이 줄로 부스 시트의 1일차(`11. 20학번이즈백`)·2일차(`9. 20학번이즈백`) 제목과 d1·e3의 쉬는 날을 검사합니다. 같은 테스트가 블록 13칸의 크기(5 m × 3 m)·건물 겹침·간격도 확인합니다.
