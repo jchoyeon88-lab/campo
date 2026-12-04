@@ -281,9 +281,10 @@ try {
     await button(p, '기타').click(); await text(p, '일반 지도 · 예시').waitFor();
     await handoffSearch(p, '가상 시험관 가상 402호');
     await tab(p, '내정보').click(); await isSelected(button(p, '기타'));
-    await button(p, '가상 시험관 가상 402호 즐겨찾기 해제').click();
+    await button(p, '가상 시험관 가상 402호 즐겨찾기 해제').evaluate((element) => { element.click(); element.click(); });
     await text(p, '아직 담은 항목이 없습니다').waitFor(); await exactText(p, '기타 0개').waitFor();
-    await button(p, '실행 취소').click(); await exactText(p, '기타 1개').waitFor();
+    await button(p, '실행 취소').evaluate((element) => { element.click(); element.click(); });
+    await exactText(p, '기타 1개').waitFor();
     await tab(p, '논술').click(); await button(p, '즐겨찾기 해제').waitFor();
   });
   await scenario('essay estimate matches only the current venue and updates departure', async (p) => {

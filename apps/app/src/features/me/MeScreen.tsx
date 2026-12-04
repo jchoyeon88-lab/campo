@@ -67,6 +67,9 @@ export function MeScreen({ active = true, contentMode = 'demo' }: { active?: boo
   const favorites = allFavorites.filter((item) => category === '전체' || kindOf(item.kind).label === category);
   const currentProfile = PROFILES.find((profile) => profile.mode === defaultMode) ?? PROFILES[0]!;
   const canUndo = removed && !allFavorites.some((item) => item.key === removed.key);
+  useEffect(() => {
+    if (removed && !canUndo) setRemoved(null);
+  }, [removed, canUndo]);
   return <Page quiet title="내정보">
     <View style={[s.hero, st.summary]}>
       <View pointerEvents="none" style={s.heroRim} />
@@ -98,7 +101,7 @@ export function MeScreen({ active = true, contentMode = 'demo' }: { active?: boo
         {canUndo && <>
           <Text style={st.secondaryText}>{removed.name} 즐겨찾기를 해제했습니다.</Text>
           <View style={st.inlineAction}><Button compact secondary title="실행 취소" onPress={() => {
-            dispatch({ type: 'favorite', destination: removed });
+            dispatch({ type: 'setFavorite', destination: removed, saved: true });
             setRemoved(null);
           }} /></View>
         </>}
@@ -109,7 +112,7 @@ export function MeScreen({ active = true, contentMode = 'demo' }: { active?: boo
           <Button compact secondary title="전체 보기" onPress={() => setCategory('전체')} />
         </> : <Card style={st.favCard}>
           {favorites.map((item, index) => <FavoriteRow key={item.key} item={item} first={index === 0} onGo={() => dispatch({ type: 'navigate', destination: item })} onRemove={() => {
-            dispatch({ type: 'favorite', destination: item });
+            dispatch({ type: 'setFavorite', destination: item, saved: false });
             setRemoved(item);
           }} />)}
         </Card>}

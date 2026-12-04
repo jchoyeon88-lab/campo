@@ -40,6 +40,7 @@ export type Action =
   | { type: 'consumed'; sequence: number }
   | { type: 'mode'; mode: DefaultMode }
   | { type: 'favorite'; destination: Destination }
+  | { type: 'setFavorite'; destination: Destination; saved: boolean }
   | { type: 'restoreFavorites'; favorites: Destination[] }
   | { type: 'clearEstimate' }
   | { type: 'estimate'; campus: CampusScope; nodeId: string; timeSec: number };
@@ -55,8 +56,15 @@ export function appReducer(state: AppState, action: Action): AppState {
     case 'mode': return { ...state, defaultMode: action.mode, lastEstimate: null };
     case 'clearEstimate': return state.lastEstimate === null ? state : { ...state, lastEstimate: null };
     case 'restoreFavorites': return { ...state, favorites: action.favorites };
-    case 'favorite': return { ...state, favorites: state.favorites.some((item) => item.key === action.destination.key)
-      ? state.favorites.filter((item) => item.key !== action.destination.key) : [...state.favorites, action.destination] };
+    case 'favorite':
+    case 'setFavorite': {
+      const exists = state.favorites.some((item) => item.key === action.destination.key);
+      const saved = action.type === 'setFavorite' ? action.saved : !exists;
+      if (saved === exists) return state;
+      const favorites = saved ? [...state.favorites, action.destination]
+        : state.favorites.filter((item) => item.key !== action.destination.key);
+      return { ...state, favorites };
+    }
     case 'estimate': return Number.isFinite(action.timeSec) && action.timeSec >= 0 ? { ...state, lastEstimate: { campus: action.campus, nodeId: action.nodeId, timeSec: action.timeSec } } : state;
   }
 }
