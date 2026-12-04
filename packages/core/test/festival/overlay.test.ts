@@ -104,8 +104,14 @@ describe('축제 오버레이 파일(data/campuses/hanyang-seoul-festival/festiv
     }
   });
 
-  it('부스 블록은 실기기 확인용 예시 1개(말랑하냥, 애지문·사자상 앞)만 있다', () => {
-    expect(parsed.overlay?.booths.map((b) => [b.id, b.name, b.gate_id])).toEqual([['booth-mallang-slime', '말랑하냥 : 수제 슬라임 공방', 'gate-c']]);
+  it('부스 블록은 실기기 확인용 예시 1개(말랑하냥, 애지문·사자상 앞)와 한마당 주점 13칸이다', () => {
+    const booths = parsed.overlay!.booths;
+    expect(booths).toHaveLength(14);
+    expect(booths.find((b) => b.id === 'booth-mallang-slime')).toMatchObject({ name: '말랑하냥 : 수제 슬라임 공방', gate_id: 'gate-c' });
+    // 한마당 주점: 같은 천막 자리를 날마다 다른 팀이 쓰므로 이름에 두 날(1일차·2일차 번호와 팀)을 함께 적는다(날짜별 이름은 표에).
+    const pubs = booths.filter((b) => b.id.startsWith('booth-hanmadang-'));
+    expect(pubs).toHaveLength(13);
+    expect(pubs.every((b) => b.zone === '한마당 주점' && b.category === 'food' && /^1일차 \d+\. .+ · 2일차 (?:\d+\. .+|휴무)$/.test(b.name ?? ''))).toBe(true);
     expect(parsed.overlay?.places?.map((p) => p.label)).toEqual(['메인 무대(노천극장)']);
   });
 });
@@ -122,9 +128,11 @@ describe('오버레이 → 지도 Feature', () => {
     expect(lines).toHaveLength(3);
     expect(lines.every((f) => f.geometry.type === 'LineString')).toBe(true);
     expect(lines.every((f) => (f.properties.width_m ?? 0) > 0)).toBe(true);
-    // 예시 부스 1개(말랑하냥)는 닫힌 폴리곤 면으로 나온다.
+    // 부스 블록(말랑하냥 + 한마당 주점 13칸)은 모두 닫힌 폴리곤 면으로 나온다.
     const booths = features.features.filter((f) => f.properties.layer === 'festival-booth');
-    expect(booths.map((f) => [f.properties.booth_id, f.geometry.type])).toEqual([['booth-mallang-slime', 'Polygon']]);
+    expect(booths).toHaveLength(14);
+    expect(booths.every((f) => f.geometry.type === 'Polygon')).toBe(true);
+    expect(booths.some((f) => f.properties.booth_id === 'booth-mallang-slime')).toBe(true);
     // 지금 자료에는 끊긴 구간이 없어 점선·점은 없다.
     expect(features.features.filter((f) => f.properties.layer === 'festival-queue-gap')).toHaveLength(0);
   });

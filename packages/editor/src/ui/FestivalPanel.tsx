@@ -168,7 +168,7 @@ export function FestivalPanel({ manager, campusName, onClose, onOpenPhoto, booth
                     title="Shift+클릭으로 여러 개 고르기"
                   >
                     <span className="swatch" style={{ background: boothColor(overlay, booth) }} aria-hidden="true" />
-                    {boothLabel(booth)}
+                    <span className="row-name">{boothLabel(booth)}</span>
                     <span className="row-sub">{booth.id}{booth.review === true ? ' · 확인 필요' : ''}</span>
                   </button>
                 </li>

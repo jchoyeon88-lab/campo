@@ -878,7 +878,8 @@ button.check-item:hover { background: var(--chrome); }
 }
 .festival-list .row:hover { background: var(--chrome); }
 .festival-list .row.on { border-color: var(--ink); background: var(--chrome); }
-.festival-list .row-sub { margin-left: auto; color: var(--muted); font-size: 11px; font-weight: 500; }
+.festival-list .row-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.festival-list .row-sub { flex: none; margin-left: auto; color: var(--muted); font-size: 11px; font-weight: 500; }
 .festival-list .empty { padding: 4px 6px; color: var(--muted); font-size: var(--text-s); }
 .swatch { width: 12px; height: 12px; flex: none; border-radius: 3px; border: 1px solid rgb(30 41 51 / 0.25); }
 .festival-editor { display: flex; flex-direction: column; gap: 6px; padding-top: 8px; border-top: 1px solid var(--rule); }

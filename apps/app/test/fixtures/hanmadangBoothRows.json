@@ -1,0 +1,317 @@
+{
+  "_comment": "supabase/examples/festival_hanmadang_pubs.sql을 0001~0009 마이그레이션 위에서 실행한 뒤 anon 역할(RLS 적용)로 읽은 줄 그대로(PGlite/WASM Postgres). 공개 축제 중 2026-10-01~02 축제가 없어 이 SQL이 만든 「예시 축제(한마당 주점 확인용)」에 붙었다.",
+  "festivals": [
+    {
+      "id": "00000000-0000-4000-8000-000000000902",
+      "name": "예시 축제(한마당 주점 확인용)",
+      "starts_on": "2026-10-01",
+      "ends_on": "2026-10-02",
+      "summary": "한마당 주점 부스의 날짜별 이름을 확인하는 예시 축제입니다. 확인이 끝나면 지워 주세요.",
+      "is_published": true
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000201",
+      "name": "시연용 축제",
+      "starts_on": "2026-12-03",
+      "ends_on": "2026-12-04",
+      "summary": "시연용 축제 데이터입니다.",
+      "is_published": true
+    }
+  ],
+  "festival_days": [
+    {
+      "id": "00000000-0000-4000-8000-000000000921",
+      "festival_id": "00000000-0000-4000-8000-000000000902",
+      "day_date": "2026-10-01",
+      "opens_at": "10:00:00",
+      "closes_at": "20:00:00",
+      "sort_order": 1
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000922",
+      "festival_id": "00000000-0000-4000-8000-000000000902",
+      "day_date": "2026-10-02",
+      "opens_at": "10:00:00",
+      "closes_at": "20:00:00",
+      "sort_order": 2
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000211",
+      "festival_id": "00000000-0000-4000-8000-000000000201",
+      "day_date": "2026-12-03",
+      "opens_at": "11:00:00",
+      "closes_at": "22:00:00",
+      "sort_order": 1
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000212",
+      "festival_id": "00000000-0000-4000-8000-000000000201",
+      "day_date": "2026-12-04",
+      "opens_at": "11:00:00",
+      "closes_at": "22:00:00",
+      "sort_order": 2
+    }
+  ],
+  "festival_booth_entries": [
+    {
+      "id": "8299a99a-6fb5-4079-9299-e756def4aaeb",
+      "festival_id": "00000000-0000-4000-8000-000000000902",
+      "booth_key": "booth-hanmadang-a1",
+      "day_id": "00000000-0000-4000-8000-000000000921",
+      "closed": false,
+      "title": "11. 20학번이즈백",
+      "body": [],
+      "is_published": true
+    },
+    {
+      "id": "193478ef-3160-4a2b-b112-e038b4e57002",
+      "festival_id": "00000000-0000-4000-8000-000000000902",
+      "booth_key": "booth-hanmadang-a1",
+      "day_id": "00000000-0000-4000-8000-000000000922",
+      "closed": false,
+      "title": "9. 20학번이즈백",
+      "body": [],
+      "is_published": true
+    },
+    {
+      "id": "3b20ddc3-1655-4d27-9c6c-ae7569b8abb6",
+      "festival_id": "00000000-0000-4000-8000-000000000902",
+      "booth_key": "booth-hanmadang-a2",
+      "day_id": "00000000-0000-4000-8000-000000000921",
+      "closed": false,
+      "title": "12. HVC 주점",
+      "body": [],
+      "is_published": true
+    },
+    {
+      "id": "2def473a-390f-4076-b88d-066f53fc63d7",
+      "festival_id": "00000000-0000-4000-8000-000000000902",
+      "booth_key": "booth-hanmadang-a2",
+      "day_id": "00000000-0000-4000-8000-000000000922",
+      "closed": false,
+      "title": "10. HVC 주점",
+      "body": [],
+      "is_published": true
+    },
+    {
+      "id": "bff6b8f8-89af-4fbb-bd0d-a176d39c21f5",
+      "festival_id": "00000000-0000-4000-8000-000000000902",
+      "booth_key": "booth-hanmadang-a3",
+      "day_id": "00000000-0000-4000-8000-000000000921",
+      "closed": false,
+      "title": "13. 시끄러운 밤",
+      "body": [],
+      "is_published": true
+    },
+    {
+      "id": "bc8bbf21-1a65-4a3a-bc1b-d26ad3dc5b70",
+      "festival_id": "00000000-0000-4000-8000-000000000902",
+      "booth_key": "booth-hanmadang-a3",
+      "day_id": "00000000-0000-4000-8000-000000000922",
+      "closed": false,
+      "title": "11. 시끄러운 밤",
+      "body": [],
+      "is_published": true
+    },
+    {
+      "id": "d22a7908-8570-404c-861c-a9f3f3761ab7",
+      "festival_id": "00000000-0000-4000-8000-000000000902",
+      "booth_key": "booth-hanmadang-b1",
+      "day_id": "00000000-0000-4000-8000-000000000921",
+      "closed": false,
+      "title": "1. 오렌지볼",
+      "body": [],
+      "is_published": true
+    },
+    {
+      "id": "94a25d34-81c4-4f11-8802-a9944a00282a",
+      "festival_id": "00000000-0000-4000-8000-000000000902",
+      "booth_key": "booth-hanmadang-b1",
+      "day_id": "00000000-0000-4000-8000-000000000922",
+      "closed": false,
+      "title": "1. TIME",
+      "body": [],
+      "is_published": true
+    },
+    {
+      "id": "36421058-03e7-489b-95a2-2dd1999ac7bd",
+      "festival_id": "00000000-0000-4000-8000-000000000902",
+      "booth_key": "booth-hanmadang-c1",
+      "day_id": "00000000-0000-4000-8000-000000000921",
+      "closed": false,
+      "title": "2. 하나클랑",
+      "body": [],
+      "is_published": true
+    },
+    {
+      "id": "630b5409-b01d-4ee1-be6a-f906a2b6fb60",
+      "festival_id": "00000000-0000-4000-8000-000000000902",
+      "booth_key": "booth-hanmadang-c1",
+      "day_id": "00000000-0000-4000-8000-000000000922",
+      "closed": false,
+      "title": "2. Magic-i",
+      "body": [],
+      "is_published": true
+    },
+    {
+      "id": "0d5b12d0-1daa-4e51-9e16-551476eda964",
+      "festival_id": "00000000-0000-4000-8000-000000000902",
+      "booth_key": "booth-hanmadang-c2",
+      "day_id": "00000000-0000-4000-8000-000000000921",
+      "closed": false,
+      "title": "3. 한배짱",
+      "body": [],
+      "is_published": true
+    },
+    {
+      "id": "f04b2980-d15a-47dd-95c7-62480d8df226",
+      "festival_id": "00000000-0000-4000-8000-000000000902",
+      "booth_key": "booth-hanmadang-c2",
+      "day_id": "00000000-0000-4000-8000-000000000922",
+      "closed": false,
+      "title": "3. 애국한양풍물패연합",
+      "body": [],
+      "is_published": true
+    },
+    {
+      "id": "c9800f8c-3efd-4d01-b4c8-7852c9618c5a",
+      "festival_id": "00000000-0000-4000-8000-000000000902",
+      "booth_key": "booth-hanmadang-c3",
+      "day_id": "00000000-0000-4000-8000-000000000921",
+      "closed": false,
+      "title": "4. 그리아미",
+      "body": [],
+      "is_published": true
+    },
+    {
+      "id": "c7668257-8cdb-4f93-9c43-6fa61e80166a",
+      "festival_id": "00000000-0000-4000-8000-000000000902",
+      "booth_key": "booth-hanmadang-c3",
+      "day_id": "00000000-0000-4000-8000-000000000922",
+      "closed": false,
+      "title": "4. 불교학생회",
+      "body": [],
+      "is_published": true
+    },
+    {
+      "id": "1ea9ec4f-a34c-4e11-8fef-2b13f540ab90",
+      "festival_id": "00000000-0000-4000-8000-000000000902",
+      "booth_key": "booth-hanmadang-c4",
+      "day_id": "00000000-0000-4000-8000-000000000921",
+      "closed": false,
+      "title": "5. RUNNERS' HY",
+      "body": [],
+      "is_published": true
+    },
+    {
+      "id": "f7fb90db-a5a6-4509-b9d3-6a7fc21507f8",
+      "festival_id": "00000000-0000-4000-8000-000000000902",
+      "booth_key": "booth-hanmadang-c4",
+      "day_id": "00000000-0000-4000-8000-000000000922",
+      "closed": false,
+      "title": "5. 15ers",
+      "body": [],
+      "is_published": true
+    },
+    {
+      "id": "a9a9ebed-eda6-47db-8994-ffb45dc4f0b4",
+      "festival_id": "00000000-0000-4000-8000-000000000902",
+      "booth_key": "booth-hanmadang-c5",
+      "day_id": "00000000-0000-4000-8000-000000000921",
+      "closed": false,
+      "title": "6. TIME",
+      "body": [],
+      "is_published": true
+    },
+    {
+      "id": "36142c8f-0510-4858-86b7-99cc403758b7",
+      "festival_id": "00000000-0000-4000-8000-000000000902",
+      "booth_key": "booth-hanmadang-c5",
+      "day_id": "00000000-0000-4000-8000-000000000922",
+      "closed": false,
+      "title": "6. 하나클랑",
+      "body": [],
+      "is_published": true
+    },
+    {
+      "id": "85356507-ec37-4643-98e9-bb90830b1b35",
+      "festival_id": "00000000-0000-4000-8000-000000000902",
+      "booth_key": "booth-hanmadang-d1",
+      "day_id": "00000000-0000-4000-8000-000000000921",
+      "closed": false,
+      "title": "7. 15ers",
+      "body": [],
+      "is_published": true
+    },
+    {
+      "id": "fc6c0614-990b-47cb-ae83-0db5e5526a7a",
+      "festival_id": "00000000-0000-4000-8000-000000000902",
+      "booth_key": "booth-hanmadang-d1",
+      "day_id": "00000000-0000-4000-8000-000000000922",
+      "closed": true,
+      "title": null,
+      "body": [],
+      "is_published": true
+    },
+    {
+      "id": "dbf71232-e95b-4720-9341-28b39705c6f9",
+      "festival_id": "00000000-0000-4000-8000-000000000902",
+      "booth_key": "booth-hanmadang-e1",
+      "day_id": "00000000-0000-4000-8000-000000000921",
+      "closed": false,
+      "title": "8. 애국한양풍물패연합",
+      "body": [],
+      "is_published": true
+    },
+    {
+      "id": "45c02cbe-dfad-40c6-96b1-3ff1dc33454c",
+      "festival_id": "00000000-0000-4000-8000-000000000902",
+      "booth_key": "booth-hanmadang-e1",
+      "day_id": "00000000-0000-4000-8000-000000000922",
+      "closed": false,
+      "title": "7. 그리아미",
+      "body": [],
+      "is_published": true
+    },
+    {
+      "id": "870b0d4b-7e73-451d-b073-bd9112fd643f",
+      "festival_id": "00000000-0000-4000-8000-000000000902",
+      "booth_key": "booth-hanmadang-e2",
+      "day_id": "00000000-0000-4000-8000-000000000921",
+      "closed": false,
+      "title": "9. SHOWDOWN",
+      "body": [],
+      "is_published": true
+    },
+    {
+      "id": "7e20dc7b-0908-4b7c-83c5-59cd5b3f706e",
+      "festival_id": "00000000-0000-4000-8000-000000000902",
+      "booth_key": "booth-hanmadang-e2",
+      "day_id": "00000000-0000-4000-8000-000000000922",
+      "closed": false,
+      "title": "8. 한토막",
+      "body": [],
+      "is_published": true
+    },
+    {
+      "id": "8c6e9af2-f47d-42e8-aaa3-b81b64869d18",
+      "festival_id": "00000000-0000-4000-8000-000000000902",
+      "booth_key": "booth-hanmadang-e3",
+      "day_id": "00000000-0000-4000-8000-000000000921",
+      "closed": false,
+      "title": "10. Magic-i",
+      "body": [],
+      "is_published": true
+    },
+    {
+      "id": "4b3bae77-ee3f-44a3-b7fc-1d5114c16d31",
+      "festival_id": "00000000-0000-4000-8000-000000000902",
+      "booth_key": "booth-hanmadang-e3",
+      "day_id": "00000000-0000-4000-8000-000000000922",
+      "closed": true,
+      "title": null,
+      "body": [],
+      "is_published": true
+    }
+  ]
+}
