@@ -8,6 +8,24 @@ import { computeRoute } from '../src/route/routeEngine.ts';
 import { fixtureRuntime } from './helpers.ts';
 const targets = [essayDestination(DEMO_CONTENT.essays[0]!), stallDestination(DEMO_CONTENT.stalls[0]!), eventDestination(DEMO_CONTENT.events[0]!)];
 describe('cross-tab destination handoff', () => {
+  it.each(['축제', '논술', '학교행사', '내정보'] as const)('returns to %s after the intent is consumed', (tab) => {
+    const opened = appReducer({ ...INITIAL_STATE, tab }, { type: 'navigate', destination: targets[0]! });
+    const consumed = appReducer(opened, { type: 'consumed', sequence: opened.sequence });
+    const returned = appReducer(consumed, { type: 'returnFromMap' });
+    expect(returned.tab).toBe(tab);
+    expect(appReducer(returned, { type: 'returnFromMap' })).toBe(returned);
+  });
+  it('discards the origin on direct tab selection or a new in-map handoff', () => {
+    const opened = appReducer({ ...INITIAL_STATE, tab: '축제' }, { type: 'navigate', destination: targets[1]! });
+    for (const state of [
+      appReducer(opened, { type: 'tab', tab: '지도·길찾기' }),
+      appReducer(opened, { type: 'navigate', destination: targets[0]! }),
+    ]) {
+      expect(appReducer(state, { type: 'returnFromMap' })).toBe(state);
+      expect(state.returnTab).toBeNull();
+    }
+  });
+
   it.each(targets)('moves $kind to the map and opens a search when no real node exists', (destination) => {
     const state = appReducer({ ...INITIAL_STATE, tab: '논술' }, { type: 'navigate', destination });
     expect(state.tab).toBe('지도·길찾기');
