@@ -13,6 +13,7 @@ const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf
 const FESTIVAL = read('../src/features/festival/FestivalScreen.tsx');
 const BOOTH_MAP = read('../src/features/festival/BoothMap.tsx');
 const MAP = read('../src/features/map/CampusMap.tsx');
+const OVERLAY_SRC = read('../src/features/festival/overlay.ts');
 const ACTIONS = read('../src/features/content/DestinationActions.tsx');
 const ESSAY = read('../src/features/essay/EssayScreen.tsx');
 
@@ -99,11 +100,12 @@ describe('[2] 지도 위치가 없는 부스는 목록·개수·칩에 넣지 �
 
 describe('[3] 축제 미니 지도: 고른 부스로 맞추고 손으로 움직일 수 있다', () => {
   it('게이트는 전체 배치도(오버레이 부스 블록이 있을 때)일 때만 맞춤 범위에 들어간다', () => {
-    expect(MAP).toContain('const gatePoints = blocks.length\n');
+    // 게이트·블록 점은 순수 함수 festivalInlinePoints가 만든다(동작은 festivalBoothRows.test.ts에서 직접 확인).
+    expect(OVERLAY_SRC).toContain('const gates = overlay.booths.length\n');
     expect(MAP).not.toContain('!places.length || blocks.length');
     expect(BOOTH_MAP).toContain("overlay: blocks || showLayout ? overlay : { ...overlay, booths: [] }");
     // 축제 탭 부스 목록·상세(blocks): 핀 없이 블록을 그리고, 고른 블록(focusBoothIds)에만 맞춘다(게이트는 넣지 않는다).
-    expect(MAP).toContain('const focusIds = festival?.focusBoothIds?.length ? new Set(festival.focusBoothIds) : null;');
+    expect(MAP).toContain('festivalInlinePoints(festival?.overlay, festival?.focusBoothIds)');
     expect(BOOTH_MAP).toContain('focusBoothIds: blocks && focusKey ? focusKey.split(\'|\') : null,');
   });
   it('맞춤은 범위가 바뀔 때만 다시 한다(사용자가 움직인 카메라를 되돌리지 않는다)', () => {

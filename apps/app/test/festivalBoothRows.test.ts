@@ -15,7 +15,8 @@ import {
   boothCategory, boothDestination, boothDetailModel, boothNodeId, boothRowsForDay, boothZones, filterBoothRows, isFiltered, openRows,
   parseBoothDayName, zoneChipLabel, zoneChipName,
 } from '../src/features/festival/boothRows.ts';
-import { festivalOverlayFrame, nearestOutdoorNodeId } from '../src/features/festival/overlay.ts';
+import { festivalInlinePoints, festivalOverlayFrame, nearestOutdoorNodeId } from '../src/features/festival/overlay.ts';
+import { routeBounds } from '../src/features/map/model.ts';
 import { bundleOf } from './helpers.ts';
 
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8');
@@ -61,6 +62,9 @@ describe('서버 날짜별 표가 비어 있어도 한마당 주점 13칸이 보
     expect(day2).toHaveLength(13);
     expect(openRows(day2)).toHaveLength(11);
     expect(day2.slice(-2).map((row) => [row.boothKey, row.closed, row.mapNumber])).toEqual([['booth-hanmadang-d1', true, null], ['booth-hanmadang-e3', true, null]]);
+    // 휴무 칸 이름은 구역(「한마당 주점」 두 줄)이 아니라 그 자리의 다른 날 이름.
+    expect(day2.slice(-2).map((row) => row.name)).toEqual(['15ers 자리', 'Magic-i 자리']);
+    expect(new Set(day2.map((row) => row.name)).size).toBe(day2.length);
     expect(day2.find((row) => row.boothKey === 'booth-hanmadang-a1')).toMatchObject({ name: '20학번이즈백', mapNumber: 9 });
     expect(zoneChipLabel(day2, '전체')).toBe('전체 (11)');
     expect(zoneChipLabel(day2, '한마당 주점')).toBe('한마당 (11)');
@@ -98,7 +102,7 @@ describe('서버 날짜별 정보가 있으면 그 제목·휴무가 먼저다',
     ];
     const rows = boothRowsForDay({ ...WITH_TABLE, entries, dayId: day1Id });
     expect(rows.find((row) => row.boothKey === 'booth-hanmadang-b1')).toMatchObject({ name: '새 이름', mapNumber: 1, hasDetail: true });
-    expect(rows.find((row) => row.boothKey === 'booth-hanmadang-c1')).toMatchObject({ closed: true, mapNumber: null });
+    expect(rows.find((row) => row.boothKey === 'booth-hanmadang-c1')).toMatchObject({ closed: true, mapNumber: null, name: 'Magic-i 자리' });
     expect(openRows(rows)).toHaveLength(12);
   });
   it('예시 부스(말랑하냥)는 서버에 날짜별 줄이 있을 때만 목록에 들어온다', () => {
@@ -162,7 +166,7 @@ describe('부스 상세(지도 탭 부스 시트와 같은 날짜 칩·운영일
     expect(open.chips.map((chip) => chip.label)).toEqual(['1일차', '2일차']);
     expect(open).toMatchObject({ dayId: d2, title: 'HVC 주점', sub: '한마당 주점', closed: false, openDaysText: '1일차·2일차 모두 운영합니다', mapNumber: 10, location: '한마당 주점' });
     const closed = boothDetailModel(EMPTY_TABLE, 'booth-hanmadang-d1', d2)!;
-    expect(closed).toMatchObject({ title: '이날은 운영하지 않습니다', sub: '한마당 주점', closed: true, openDaysText: '1일차 운영합니다', mapNumber: null });
+    expect(closed).toMatchObject({ title: '이날은 운영하지 않습니다', sub: '15ers 자리', closed: true, openDaysText: '1일차 운영합니다', mapNumber: null });
     expect(boothDetailModel(EMPTY_TABLE, 'booth-hanmadang-d1', d1)).toMatchObject({ title: '15ers', closed: false, mapNumber: 7 });
     // 모르는 날이면 첫째 날, 모르는 부스면 null.
     expect(boothDetailModel(EMPTY_TABLE, 'booth-hanmadang-a2', 'nope')?.dayId).toBe(d1);
@@ -189,5 +193,41 @@ describe('미니 지도 블록 강조(festivalOverlayFrame의 focusBoothIds)', (
   it('focus가 없거나 비면 지금처럼(전체 선명)', () => {
     expect(booths(festivalOverlayFrame(OVERLAY, null)).every((f) => f.properties.dim === 0)).toBe(true);
     expect(booths(festivalOverlayFrame(OVERLAY, null, [])).every((f) => f.properties.dim === 0)).toBe(true);
+  });
+});
+
+describe('미니 지도 카메라(CampusMap inlineBounds = routeBounds(places + festivalInlinePoints))', () => {
+  const span = (b: [number, number, number, number] | null) => (b ? (b[2] - b[0]) * (b[3] - b[1]) : 0);
+  const inside = (b: [number, number, number, number] | null, points: { lng: number; lat: number }[]) =>
+    !!b && points.every((p) => p.lng >= b[0] && p.lng <= b[2] && p.lat >= b[1] && p.lat <= b[3]);
+  const corners = (id: string) => OVERLAY.booths.find((booth) => booth.id === id)!.polygon.map(([lng, lat]) => ({ lng: lng!, lat: lat! }));
+  const whole = routeBounds(festivalInlinePoints(OVERLAY, null));
+  it('focus가 없으면 전체 배치(모든 블록 + 게이트)에 맞춘다', () => {
+    const points = festivalInlinePoints(OVERLAY, null);
+    expect(points.length).toBe(OVERLAY.booths.reduce((n, booth) => n + booth.polygon.length, 0) + OVERLAY.gates.filter((gate) => gate.position).length);
+    expect(festivalInlinePoints(OVERLAY, [])).toEqual(points);
+    OVERLAY.booths.forEach((booth) => expect(inside(whole, corners(booth.id))).toBe(true));
+  });
+  it('상세(한 부스): 그 블록 꼭짓점만 → 전체보다 훨씬 좁은 영역으로 확대', () => {
+    const points = festivalInlinePoints(OVERLAY, ['booth-hanmadang-a2']);
+    expect(points).toEqual(corners('booth-hanmadang-a2'));
+    const one = routeBounds(points);
+    expect(inside(one, corners('booth-hanmadang-a2'))).toBe(true);
+    expect(span(one)).toBeLessThan(span(whole) / 2);
+  });
+  it('거른 목록: 거른 블록들에만 맞추고 다른 블록·게이트는 넣지 않는다', () => {
+    const ids = ['booth-hanmadang-a2', 'booth-hanmadang-d1'];
+    const points = festivalInlinePoints(OVERLAY, ids);
+    expect(points).toEqual([...corners('booth-hanmadang-a2'), ...corners('booth-hanmadang-d1')]);
+    expect(inside(routeBounds(points), points)).toBe(true);
+  });
+  it('focus가 어느 블록과도 맞지 않으면 전체 배치로 돌아간다(빈 bounds로 카메라가 멈추지 않게)', () => {
+    expect(festivalInlinePoints(OVERLAY, ['no-such-booth'])).toEqual(festivalInlinePoints(OVERLAY, null));
+    expect(festivalInlinePoints(null, ['booth-hanmadang-a2'])).toEqual([]);
+  });
+  it('CampusMap은 이 함수로 inlineBounds를 만든다(places는 그대로 더한다)', () => {
+    const map = read('../src/features/map/CampusMap.tsx');
+    expect(map).toContain('return routeBounds([...places, ...festivalInlinePoints(festival?.overlay, festival?.focusBoothIds)]);');
+    expect(map).toContain('}, [inline, places, festival?.overlay, festival?.focusBoothIds]);');
   });
 });

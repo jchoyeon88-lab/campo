@@ -173,6 +173,25 @@ export const EMPTY_FRAME: FestivalOverlayFrame = { overlay: null, collection: EM
  * `selectedGateId`가 있으면 그 게이트(와 그 대기열)만 선명하고 나머지는 `dim: 1`(저채도·반투명)이 된다.
  * 없으면 전부 선명하다(전체 보기).
  */
+/**
+ * 인라인 미니 지도가 맞출 축제 점들(장소 핀은 따로 더한다).
+ * - focusBoothIds가 있고 오버레이 블록과 하나라도 맞으면 그 블록 꼭짓점만(상세 = 한 부스로 확대, 거른 목록 = 거른 블록들). 게이트는 넣지 않는다.
+ * - 없거나 하나도 맞지 않으면 지금처럼 전체 배치(모든 블록 + 블록이 있을 때 게이트).
+ */
+export function festivalInlinePoints(overlay: Pick<FestivalOverlay, 'booths' | 'gates'> | null | undefined, focusBoothIds?: readonly string[] | null): { lng: number; lat: number }[] {
+  if (!overlay) return [];
+  const corners = (booths: FestivalOverlay['booths']) => booths.flatMap((booth) => (booth.polygon ?? []).map(([lng, lat]) => ({ lng: lng!, lat: lat! })));
+  if (focusBoothIds && focusBoothIds.length > 0) {
+    const ids = new Set(focusBoothIds);
+    const focused = corners(overlay.booths.filter((booth) => ids.has(booth.id)));
+    if (focused.length > 0) return focused;
+  }
+  const gates = overlay.booths.length
+    ? overlay.gates.flatMap((gate) => gate.position ? [{ lng: gate.position[0], lat: gate.position[1] }] : [])
+    : [];
+  return [...gates, ...corners(overlay.booths)];
+}
+
 export function festivalOverlayFrame(overlay: FestivalOverlay | null, selectedGateId: string | null, focusBoothIds?: readonly string[] | null): FestivalOverlayFrame {
   if (!overlay) return EMPTY_FRAME;
   const selected = selectedGateId !== null && overlay.gates.some((gate) => gate.id === selectedGateId) ? selectedGateId : null;

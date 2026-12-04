@@ -10,7 +10,7 @@ import { compassState, coordinateBounds, outsideMask, routeBounds, routeConnecto
 import { floorLines } from './indoor.ts';
 import { outdoorLines, outdoorPlazas } from './outdoor.ts';
 import { festivalLayerPaints, festivalPressTarget, FESTIVAL_FILTERS, NO_FESTIVAL_FEATURES } from './festivalLayers.ts';
-import { festivalOverlayFrame } from '../festival/overlay.ts';
+import { festivalInlinePoints, festivalOverlayFrame } from '../festival/overlay.ts';
 import { Image } from 'expo-image';
 import type { MapProps, RoadviewPreview } from './mapTypes.ts';
 import { buildMarkers, DECLUTTER_THROTTLE_MS, DeclutterScheduler, floorFacilityNodes, labelLift, MARKER_KIND_LABEL, type MapMarker, type MapView, type PlacedMarker } from './mapLabels.ts';
@@ -201,19 +201,10 @@ const CampusMapView = memo(function CampusMapView({ center, label, route, from, 
   // points (or the user dragging an interactive preview) never pulls the camera back.
   const inlineBounds = useMemo(() => {
     if (!inline) return null;
-    // 축제 탭에서 구역·부스를 고르면(focusBoothIds) 그 블록들에만 맞춘다(게이트는 넣지 않는다).
-    const focusIds = festival?.focusBoothIds?.length ? new Set(festival.focusBoothIds) : null;
-    if (focusIds) {
-      const focused = (festival?.overlay.booths ?? []).filter((booth) => focusIds.has(booth.id));
-      return routeBounds([...places, ...focused.flatMap((booth) => booth.polygon.map(([lng, lat]) => ({ lng, lat })))]);
-    }
-    const blocks = festival?.overlay.booths ?? [];
-    const gatePoints = blocks.length
-      ? (festival?.overlay.gates ?? []).flatMap((gate) => gate.position ? [{ lng: gate.position[0], lat: gate.position[1] }] : [])
-      : [];
-    const blockPoints = blocks.flatMap((booth) => booth.polygon.map(([lng, lat]) => ({ lng, lat })));
-    return routeBounds([...places, ...gatePoints, ...blockPoints]);
-  }, [inline, places, festival]);
+    // 축제 탭에서 구역·부스를 고르면(focusBoothIds) 그 블록들에만 맞춘다(상세 = 그 블록으로 확대, 거른 목록 = 거른 블록들).
+    // focus가 없으면 지금처럼 전체 배치(게이트 + 모든 블록). 장소 핀(places)은 그대로 더한다.
+    return routeBounds([...places, ...festivalInlinePoints(festival?.overlay, festival?.focusBoothIds)]);
+  }, [inline, places, festival?.overlay, festival?.focusBoothIds]);
   const inlineKey = inlineBounds ? inlineBounds.join(',') : '';
   useEffect(() => {
     if (!inline || !loaded || inlineSize.width <= 0 || inlineSize.height <= 0 || !inlineBounds) return;

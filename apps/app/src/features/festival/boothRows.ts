@@ -8,6 +8,7 @@
 // - 그날 이름: 서버 날짜별 제목(boothInfoForDay) → 없으면 오버레이 이름의 「N일차 번호. 이름」 → 둘 다 없으면 그날 줄이 없다.
 //   서버 표가 비어 있어도 오버레이 이름만으로 한마당 주점 13칸이 보인다. 「번호. 」는 이름에서 떼고 mapNumber로만 보인다.
 // - 휴무(서버 closed 또는 오버레이 「N일차 휴무」): 목록 끝에 「휴무」로 보이고, 곳 수·칩 개수에는 넣지 않는다.
+//   이름은 그 자리의 다른 날 이름으로 「15ers 자리」(같은 구역 이름 두 줄이 남지 않게).
 // - 길찾기 지점: 블록 가운데에서 가장 가까운 실외 보행 지점(nearestOutdoorNodeId).
 import { polygonCenter, type FestivalBooth, type FestivalOverlay } from '@campo/core';
 import type { Destination } from '../../state/model.ts';
@@ -61,7 +62,7 @@ export interface BoothRow {
   /** 오버레이 booth id = festival_booth_entries.booth_key. */
   boothKey: string;
   dayId: string;
-  /** 그날 이름(「번호. 」를 뗀 것). 휴무면 블록의 기본 이름. */
+  /** 그날 이름(「번호. 」를 뗀 것). 휴무면 다른 날 이름으로 「15ers 자리」(없으면 블록의 기본 이름). */
   name: string;
   /** 그날 배치표 번호(숫자 타일). 없으면 null. */
   mapNumber: number | null;
@@ -102,6 +103,25 @@ function baseName(booth: FestivalBooth): string {
   return boothDisplayName(booth.name) || (booth.number != null ? `${booth.number}번 부스` : booth.zone?.trim() || '부스');
 }
 
+/** 한 날짜(chips 순서 index)에 운영할 때의 이름. 운영하지 않거나 이름이 없으면 null. */
+function openNameOnDay(booth: FestivalBooth, festival: Festival | null | undefined, entries: readonly FestivalBoothEntry[], chips: BoothDayChip[], index: number): string | null {
+  const chip = chips[index];
+  if (!chip) return null;
+  const segment = parseBoothDayName(booth.name).find((item) => item.day === index + 1) ?? null;
+  const info = festival ? boothInfoForDay([...entries], festival.id, booth.id, chip.dayId, chips) : null;
+  if (info?.closed) return segment?.name ?? null;
+  return (info ? boothDisplayName(info.title) : '') || segment?.name || null;
+}
+
+/**
+ * 휴무 날의 이름: 그 자리를 다른 날 쓰는 부스 이름으로 「15ers 자리」. 같은 구역의 휴무 칸이 둘 이상이어도 목록 끝에 같은 이름
+ * (「한마당 주점」) 두 줄이 남지 않게 한다. 다른 날(날짜 순) 중 처음 운영하는 날의 이름 → 없으면 기본 이름.
+ */
+function closedName(booth: FestivalBooth, festival: Festival | null | undefined, entries: readonly FestivalBoothEntry[], chips: BoothDayChip[], index: number): string {
+  const other = chips.map((_, i) => i).filter((i) => i !== index).map((i) => openNameOnDay(booth, festival, entries, chips, i)).find((name) => name !== null) ?? null;
+  return other ? `${other} 자리` : baseName(booth);
+}
+
 /** 그날의 이름·휴무·상세. 그날 보일 것이 없으면 null(목록에 넣지 않는다). */
 function dayState(booth: FestivalBooth, festival: Festival | null | undefined, entries: readonly FestivalBoothEntry[], chips: BoothDayChip[], dayId: string):
   { closed: boolean; name: string; number: number | null; hasDetail: boolean; body: BoothBlock[] } | null {
@@ -111,11 +131,11 @@ function dayState(booth: FestivalBooth, festival: Festival | null | undefined, e
   const info = festival ? boothInfoForDay([...entries], festival.id, booth.id, dayId, chips) : null;
   const base = baseName(booth);
   if (info) {
-    if (info.closed) return { closed: true, name: segment?.name ?? base, number: null, hasDetail: false, body: [] };
+    if (info.closed) return { closed: true, name: closedName(booth, festival, entries, chips, index), number: null, hasDetail: false, body: [] };
     return { closed: false, name: boothDisplayName(info.title) || segment?.name || base, number: segment?.number ?? booth.number ?? null, hasDetail: info.hasDetail, body: info.body };
   }
   if (!segment) return null;
-  if (segment.closed) return { closed: true, name: base, number: null, hasDetail: false, body: [] };
+  if (segment.closed) return { closed: true, name: closedName(booth, festival, entries, chips, index), number: null, hasDetail: false, body: [] };
   return { closed: false, name: segment.name ?? base, number: segment.number ?? booth.number ?? null, hasDetail: false, body: [] };
 }
 
@@ -209,7 +229,8 @@ export function boothDetailModel(
   return {
     chips, dayId: picked,
     title: closed ? '이날은 운영하지 않습니다' : state.name,
-    sub: closed ? base : base !== state.name ? base : null,
+    // 휴무 날 sub는 목록 카드와 같은 「15ers 자리」(그날 줄이 아예 없으면 기본 이름).
+    sub: closed ? state?.name ?? base : base !== state.name ? base : null,
     closed,
     openDaysText: chips.length === 0 ? '축제 일정이 아직 없습니다' : openDaysText(open, chips),
     body: state?.body ?? [],
