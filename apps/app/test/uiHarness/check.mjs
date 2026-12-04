@@ -212,8 +212,17 @@ try {
     const check = p.getByRole('checkbox').first(); await check.click(); assert.equal(await check.getAttribute('aria-checked'), 'true');
     await button(p, '즐겨찾기 추가').click(); await handoffSearch(p, '가상 시험관 가상 402호');
     await tab(p, '내정보').click(); await button(p, '기타').click();
+    await exactText(p, '전체 1개').waitFor(); await exactText(p, '기타 1개').waitFor();
+    await button(p, '부스').click(); await exactText(p, '부스 0개').waitFor();
+    await text(p, '선택한 분류에 담은 즐겨찾기가 없습니다.').waitFor();
+    await button(p, '전체 보기').click(); await isSelected(button(p, '전체'));
+    await button(p, '기타').click(); await text(p, '일반 지도 · 예시').waitFor();
     await handoffSearch(p, '가상 시험관 가상 402호');
-    await tab(p, '내정보').click(); await button(p, '즐겨찾기에서 삭제').click(); await text(p, '아직 담은 항목이 없습니다').waitFor();
+    await tab(p, '내정보').click(); await isSelected(button(p, '기타'));
+    await button(p, '가상 시험관 가상 402호 즐겨찾기 해제').click();
+    await text(p, '아직 담은 항목이 없습니다').waitFor(); await exactText(p, '기타 0개').waitFor();
+    await button(p, '실행 취소').click(); await exactText(p, '기타 1개').waitFor();
+    await tab(p, '논술').click(); await button(p, '즐겨찾기 해제').waitFor();
   });
   await scenario('festival days, views, category and area filters, favorites and all three flow buttons', async (p) => {
     await tab(p, '축제').click(); await text(p, '이 날짜의 공연 정보가 아직 공개되지 않았습니다').waitFor();
@@ -248,7 +257,7 @@ try {
     assert.ok(links.includes('https://github.com/expo/expo')); assert.ok(links.includes('app-settings'));
   });
   await scenario('walking preferences update real map controls and denied GPS stays manual', async (p) => {
-    await tab(p, '내정보').click(); await button(p, '휠체어 보행을 기본으로 설정').click();
+    await tab(p, '내정보').click(); await p.getByRole('radio', { name: '휠체어 보행', exact: true }).click();
     await tab(p, '지도·길찾기').click(); await button(p, '길찾기').click();
     assert.equal(await button(p, '휠체어').getAttribute('aria-selected'), 'true');
     await button(p, '길찾기 닫기').click(); await text(p, '가장 가까운 화장실').waitFor();
@@ -314,7 +323,7 @@ try {
     await button(p, '도착: 검색해서 선택해 주세요').click();
     await saved().click();
     await text(p, '출발지와 목적지가 같습니다.').waitFor();
-    await tab(p, '내정보').click(); await button(p, '즐겨찾기에서 삭제').click();
+    await tab(p, '내정보').click(); await button(p, '제1공학관 출입구 즐겨찾기 해제').click();
     await text(p, '아직 담은 항목이 없습니다.').waitFor();
     await p.waitForFunction(() => {
       const data = localStorage.getItem('fixture://campo-favorites-v1-0.json');

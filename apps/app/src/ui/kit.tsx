@@ -10,13 +10,13 @@ export { Glass, registerGlassBackdrop } from './glass.tsx';
  * controls, filter chips, banners, the search field — and for floating cards over a soft aura; text stays navy on
  * high-opacity glass for contrast. Every pressable is at least 44pt tall.
  */
-export function Page({ title, subtitle, eyebrow, trailing, children, resetKey }: { title: string; subtitle?: string; eyebrow?: string; trailing?: ReactNode; children: ReactNode; resetKey?: string | number | null }) {
+export function Page({ title, subtitle, eyebrow, trailing, children, resetKey, quiet = false }: { quiet?: boolean; title: string; subtitle?: string; eyebrow?: string; trailing?: ReactNode; children: ReactNode; resetKey?: string | number | null }) {
   const window = useWindowDimensions();
   const layout = screenLayout(window.width, window.height, window.fontScale);
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   useEffect(() => { scroll.current?.scrollTo({ y: 0, animated: false }); }, [resetKey]);
   return <View style={s.page}>
-    <Aura />
+    {!quiet && <Aura />}
     <ScrollView ref={scroll} style={s.scroll} contentContainerStyle={[s.pageContent, { padding: layout.padding, maxWidth: layout.maxContentWidth, width: '100%', alignSelf: 'center' }]} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" automaticallyAdjustKeyboardInsets nestedScrollEnabled>
       <View style={s.pageHeader}>
         <View style={{ flex: 1, gap: 2 }}>
