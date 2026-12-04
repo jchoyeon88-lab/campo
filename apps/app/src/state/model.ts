@@ -70,7 +70,7 @@ export function resolveDestination(runtime: CampusRuntime | null, target: Destin
       lng: node.geometry.coordinates[0], lat: node.geometry.coordinates[1] } };
   }
   // A supplied stale id must never silently select an unrelated place with the same name.
-  const exact = target.nodeId ? [] : runtime?.places.filter((p) => p.name.trim() === target.searchTerm.trim()) ?? [];
+  const exact = target.nodeId || (target.kind === 'stall' && target.campus === 'festival') ? [] : runtime?.places.filter((p) => p.name.trim() === target.searchTerm.trim()) ?? [];
   if (exact.length === 1) return { kind: 'selected', place: exact[0]! };
   return { kind: 'search', query: target.searchTerm, message: `${target.name}: 연결된 지도 지점이 아직 없습니다. 실제 목적지를 검색하거나 지도에서 직접 선택해 주세요.` };
 }

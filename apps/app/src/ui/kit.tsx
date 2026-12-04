@@ -10,14 +10,14 @@ export { Glass, registerGlassBackdrop } from './glass.tsx';
  * controls, filter chips, banners, the search field — and for floating cards over a soft aura; text stays navy on
  * high-opacity glass for contrast. Every pressable is at least 44pt tall.
  */
-export function Page({ title, subtitle, eyebrow, trailing, children, resetKey }: { title: string; subtitle?: string; eyebrow?: string; trailing?: ReactNode; children: ReactNode; resetKey?: string | number | null }) {
+export function Page({ title, subtitle, eyebrow, trailing, children, resetKey, quiet = false }: { quiet?: boolean; title: string; subtitle?: string; eyebrow?: string; trailing?: ReactNode; children: ReactNode; resetKey?: string | number | null }) {
   const window = useWindowDimensions();
   const layout = screenLayout(window.width, window.height, window.fontScale);
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   useEffect(() => { scroll.current?.scrollTo({ y: 0, animated: false }); }, [resetKey]);
   return <View style={s.page}>
-    <Aura />
-    <ScrollView ref={scroll} style={s.scroll} contentContainerStyle={[s.pageContent, { padding: layout.padding, maxWidth: layout.maxContentWidth, width: '100%', alignSelf: 'center' }]} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" automaticallyAdjustKeyboardInsets nestedScrollEnabled>
+    {!quiet && <Aura />}
+    <ScrollView ref={scroll} style={s.scroll} contentContainerStyle={[s.pageContent, { padding: layout.padding, maxWidth: layout.maxContentWidth, width: '100%', alignSelf: 'center' }, quiet && { paddingBottom: t.space.lg }]} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" automaticallyAdjustKeyboardInsets nestedScrollEnabled>
       <View style={s.pageHeader}>
         <View style={{ flex: 1, gap: 2 }}>
           {eyebrow && <Text style={s.eyebrow}>{eyebrow}</Text>}
@@ -46,8 +46,8 @@ export function ActionCell({ children }: { children: ReactNode }) {
   return <View style={layout.stackActions ? s.cellStacked : s.cellRow}>{children}</View>;
 }
 /** A glass content card. */
-export function Card({ children, style, tint, strength }: { children: ReactNode; style?: StyleProp<ViewStyle>; tint?: string; strength?: 'soft' | 'regular' | 'strong' }) {
-  return <Glass style={[s.card, style]} {...(tint ? { tint } : {})} {...(strength ? { strength } : {})}>{children}</Glass>;
+export function Card({ children, style, tint, strength, raised }: { raised?: boolean; children: ReactNode; style?: StyleProp<ViewStyle>; tint?: string; strength?: 'soft' | 'regular' | 'strong' }) {
+  return <Glass style={[s.card, style]} {...(raised === undefined ? {} : { raised })} {...(tint ? { tint } : {})} {...(strength ? { strength } : {})}>{children}</Glass>;
 }
 export function Heading({ children }: { children: ReactNode }) { return <Text accessibilityRole="header" style={s.heading}>{children}</Text>; }
 export function Body({ children, strong = false }: { children: ReactNode; strong?: boolean }) { return <Text style={[s.body, strong && s.bodyStrong]}>{children}</Text>; }
@@ -95,8 +95,8 @@ export function Hero({ eyebrow, title, subtitle, children }: { eyebrow?: string 
   </View>;
 }
 /** Small glass stat inside a hero: big value, small label. */
-export function HeroStat({ value, label }: { value: string; label: string }) {
-  return <View style={s.heroStat}><Text numberOfLines={1} style={s.heroStatValue}>{value}</Text><Text numberOfLines={2} style={s.heroStatLabel}>{label}</Text></View>;
+export function HeroStat({ value, label, wrap = false }: { value: string; label: string; wrap?: boolean }) {
+  return <View style={[s.heroStat, wrap && { flexGrow: 1, flexBasis: 'auto' }]}><Text numberOfLines={wrap ? 0 : 1} style={s.heroStatValue}>{value}</Text><Text numberOfLines={wrap ? 0 : 2} style={s.heroStatLabel}>{label}</Text></View>;
 }
 export function HeroStats({ children }: { children: ReactNode }) { return <View style={s.heroStats}>{children}</View>; }
 /** Tinted notice banner: traffic changes, pinned notices, safety. */
