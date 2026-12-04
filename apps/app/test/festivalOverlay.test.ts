@@ -241,7 +241,7 @@ describe('지도 탭 검색 분리', () => {
   });
 
   it('지도 화면은 축제 시즌 스위치의 감춤 목록을 검색에 넘기고, 오버레이는 `축제` 토글이 켜졌을 때만 그린다', () => {
-    expect(MAP_SCREEN).toContain('festivalSearchExclusions(overlayDrawn)');
+    expect(MAP_SCREEN).toContain('festivalSearchExclusions(festivalLive ? overlayDrawn : null)');
     expect(MAP_SCREEN).toContain('searchPlaces(data.places, data.buildings, query, { excludeIds: searchExclusions })');
     // `축제` 토글: 앱을 켤 때는 꺼져 있고(useState(false)), 켜져 있을 때만 축제 지도·오버레이를 쓴다.
     expect(MAP_SCREEN).toContain('const [festivalOn, setFestivalOn] = useState(false);');

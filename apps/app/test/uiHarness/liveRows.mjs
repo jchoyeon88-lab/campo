@@ -1,5 +1,7 @@
 // Synthetic SQL-shaped fixtures for intercepted HTTP only. Not D's actual database contents.
 export const LIVE_ROWS = {
+  campus_map_files: [],
+  festival_booth_entries: [],
   essay_sessions: [{ id: 'test-exam', season_label: '검사시즌', track_label: '검사 서버 논술', exam_date: '2026-11-28', starts_at: '09:00:00', ends_at: '10:30:00', check_in_by: '08:30:00', building_code: '검사 고사관', room_label: '101호', destination_node_id: null, check_in_node_id: null, items: ['검사 준비물'], notices: ['모의 응답입니다.'], is_published: true, sort_order: 0 }],
   festivals: [{ id: 'test-festival', name: '검사 서버 축제', starts_on: '2026-11-21', ends_on: '2026-11-21', summary: '모의 응답입니다.', is_published: true }],
   festival_days: [{ id: 'test-day', festival_id: 'test-festival', day_date: '2026-11-21', opens_at: '16:00:00', closes_at: '22:00:00', sort_order: 0 }],
