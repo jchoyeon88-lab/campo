@@ -17,7 +17,10 @@ vi.mock('react-native', async () => {
     View: box, Text: box, ScrollView: box, KeyboardAvoidingView: box,
     Pressable: ({ children, accessibilityLabel, onPress }: { children?: ReactNode; accessibilityLabel?: string; onPress?: () => void }) => {
       const title = (children as { props?: { children?: unknown } } | undefined)?.props?.children;
-      if (typeof title === 'string' && onPress) pressHandlers.set(title, onPress);
+      if (onPress) {
+        if (typeof title === 'string') pressHandlers.set(title, onPress);
+        if (accessibilityLabel) pressHandlers.set(accessibilityLabel, onPress);
+      }
       return createElement('div', { 'data-label': accessibilityLabel }, children);
     },
     TextInput: ({ placeholder }: { placeholder?: string }) => createElement('input', { placeholder }),
@@ -139,9 +142,9 @@ describe('A screen rendering with mocked native views (not device tests)', () =>
     expect(render(createElement(EventsScreen, { data: DEMO_CONTENT }))).toContain('가상 입학설명회');
     expect(render(createElement(EventsScreen, { data: { ...DEMO_CONTENT, events: [] } }))).toContain('조건에 맞는 행사가 없습니다');
   });
-  it('renders profiles, session-only favorites, privacy links and open-source notices', () => {
+  it('renders profiles, favorites, privacy links and open-source notices', () => {
     const html = render(createElement(MeScreen));
-    for (const label of ['일반 보행', '계단 회피', '휠체어 보행', '위치·센서 권한', 'OpenStreetMap', '개인정보 처리방침']) expect(html).toContain(label);
+    for (const label of ['일반 보행', '계단 회피', '휠체어 보행', '위치 권한', 'OpenStreetMap', '개인정보 처리방침']) expect(html).toContain(label);
     for (const gone of ['조원', '시제품', '개발용', '앱을 완전히 종료하면 초기화']) expect(html).not.toContain(gone);
   });
   it('links the legal pages and the team contact without placeholder copy', () => {
@@ -152,7 +155,7 @@ describe('A screen rendering with mocked native views (not device tests)', () =>
     expect(TERMS_URL).toBe('https://stew0927-kr.github.io/campo-legal/terms.html');
     expect(CONTACT_EMAIL).toBe('campo@gmail.com');
     const open = vi.mocked(Linking.openURL);
-    for (const [title, url] of [['개인정보 처리방침', PRIVACY_URL], ['이용약관', TERMS_URL], ['문의처', 'mailto:campo@gmail.com']] as const) {
+    for (const [title, url] of [['개인정보 처리방침 · 외부 링크 열기', PRIVACY_URL], ['이용약관 · 외부 링크 열기', TERMS_URL], ['문의처 campo@gmail.com', 'mailto:campo@gmail.com']] as const) {
       open.mockClear();
       pressHandlers.get(title)?.();
       expect(open).toHaveBeenCalledWith(url);

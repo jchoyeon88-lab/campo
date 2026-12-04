@@ -268,8 +268,17 @@ try {
     await button(p, '즐겨찾기 해제').click(); await text(p, '즐겨찾기를 해제했습니다.').waitFor();
     await button(p, '즐겨찾기 추가').click(); await handoffSearch(p, '가상 시험관 가상 402호', '고사장 길찾기');
     await tab(p, '내정보').click(); await button(p, '기타').click();
+    await exactText(p, '전체 1개').waitFor(); await exactText(p, '기타 1개').waitFor();
+    await button(p, '부스').click(); await exactText(p, '부스 0개').waitFor();
+    await text(p, '선택한 분류에 담은 즐겨찾기가 없습니다.').waitFor();
+    await button(p, '전체 보기').click(); await isSelected(button(p, '전체'));
+    await button(p, '기타').click(); await text(p, '일반 지도 · 예시').waitFor();
     await handoffSearch(p, '가상 시험관 가상 402호');
-    await tab(p, '내정보').click(); await button(p, '즐겨찾기에서 삭제').click(); await text(p, '아직 담은 항목이 없습니다').waitFor();
+    await tab(p, '내정보').click(); await isSelected(button(p, '기타'));
+    await button(p, '가상 시험관 가상 402호 즐겨찾기 해제').click();
+    await text(p, '아직 담은 항목이 없습니다').waitFor(); await exactText(p, '기타 0개').waitFor();
+    await button(p, '실행 취소').click(); await exactText(p, '기타 1개').waitFor();
+    await tab(p, '논술').click(); await button(p, '즐겨찾기 해제').waitFor();
   });
   await scenario('essay estimate matches only the current venue and updates departure', async (p) => {
     await button(p, '고사장 상세 보기').first().click();
@@ -555,12 +564,69 @@ try {
     await button(p, '전체 일정 보기').click(); assert.equal(await button(p, '행사 상세 보기').count(), 7);
     await button(p, '공지').click(); await text(p, '가상 행사 운영 안내').waitFor();
     assert.equal(await button(p, '행사 상세 보기').count(), 2);
-    await tab(p, '내정보').click(); await button(p, 'Expo · MIT · 외부 링크 열기').click(); await button(p, '기기 앱 설정 열기').click();
+    await tab(p, '내정보').click(); await p.getByRole('link', { name: 'Expo · MIT · 외부 링크 열기' }).click(); await button(p, '기기 앱 설정 열기').click();
     const links = await p.evaluate(() => window.__campoLinks);
     assert.ok(links.includes('https://github.com/expo/expo')); assert.ok(links.includes('app-settings'));
   });
+  await scenario('Me legal and contact links report failures beside the row and licenses expand', async (p) => {
+    await tab(p, '내정보').click();
+    const privacy = 'https://stew0927-kr.github.io/campo-legal/privacy.html';
+    const terms = 'https://stew0927-kr.github.io/campo-legal/terms.html';
+    const contact = 'mailto:campo@gmail.com';
+    const legal = (name) => p.getByRole('link', { name: `${name} · 외부 링크 열기` });
+    const email = p.getByRole('link', { name: '문의처 campo@gmail.com' });
+    await email.waitFor();
+    assert.equal(await exactText(p, 'campo@gmail.com').count(), 1);
+    await p.evaluate((url) => { window.__campoFailedLink = url; }, privacy);
+    await legal('개인정보 처리방침').click();
+    const privacyError = legal('개인정보 처리방침').locator('..').getByRole('alert');
+    await privacyError.getByText(/링크를 열지 못했습니다/).waitFor();
+    await legal('이용약관').click(); await absent(privacyError);
+    await p.evaluate((url) => { window.__campoFailedLink = url; }, contact);
+    await email.click(); await email.locator('..').getByRole('alert').getByText(/이메일 앱을 열지 못했습니다/).waitFor();
+    assert.deepEqual(await p.evaluate(() => window.__campoLinks), [privacy, terms, contact]);
+    const licenses = button(p, '주요 사용 패키지 라이선스 전문 보기');
+    assert.equal(await licenses.getAttribute('aria-expanded'), 'false');
+    await licenses.click();
+    const collapse = button(p, '라이선스 전문 접기');
+    assert.equal(await collapse.getAttribute('aria-expanded'), 'true');
+    const lastLicense = p.getByRole('heading', { name: 'react-native-safe-area-context', exact: true });
+    await lastLicense.scrollIntoViewIfNeeded();
+    const bounds = await lastLicense.boundingBox();
+    const tabs = await tab(p, '내정보').boundingBox();
+    assert.ok(bounds && tabs && bounds.y + bounds.height < tabs.y);
+    await collapse.click(); await absent(lastLicense);
+  }, { width: 320, height: 568 });
+  await scenario('Me permission checks refresh on reentry and foreground without requesting GPS', async (p) => {
+    await p.evaluate(() => { window.__campoPermission = 'undetermined'; window.__campoPausePermission = true; });
+    await tab(p, '내정보').click();
+    await p.waitForFunction(() => Boolean(window.__campoFinishPermission));
+    assert.equal(await exactText(p, '확인 중').count(), 2);
+    assert.equal(await button(p, '권한 다시 확인').isDisabled(), true);
+    await p.evaluate(() => { window.__campoAppState('active'); window.__campoPausePermission = false; window.__campoFinishPermission(); });
+    await exactText(p, '미허용').first().waitFor();
+    assert.equal(await exactText(p, '미허용').count(), 2);
+    assert.equal(await p.evaluate(() => window.__campoPermissionReads), 1);
+
+    await p.evaluate(() => { window.__campoPermission = 'blocked'; window.__campoFailedLink = 'app-settings'; });
+    await button(p, '권한 다시 확인').click();
+    await text(p, '기기 설정에서 위치 권한을 허용해 주세요.').waitFor();
+    assert.equal(await exactText(p, '거절됨').count(), 2);
+    await button(p, '기기 앱 설정 열기').click(); await text(p, '기기 설정을 열지 못했습니다.').waitFor();
+    await p.evaluate(() => { window.__campoFailedLink = undefined; });
+    await button(p, '기기 앱 설정 열기').click(); await absent(text(p, '기기 설정을 열지 못했습니다.'));
+    await p.evaluate(() => { window.__campoAppState('background'); window.__campoPermission = 'granted'; window.__campoAppState('active'); });
+    await text(p, '지도에서 현재 위치 안내를 사용할 수 있습니다.').waitFor();
+    assert.equal(await exactText(p, '허용됨').count(), 2);
+
+    await tab(p, '논술').click(); await selected(p, '논술');
+    await p.evaluate(() => { window.__campoPermission = 'error'; });
+    await tab(p, '내정보').click(); await text(p, '위치 권한을 확인하지 못했습니다.').waitFor();
+    assert.equal(await exactText(p, '확인 불가').count(), 2);
+    assert.equal(await p.evaluate(() => window.__campoPermissionRequests ?? 0), 0);
+  });
   await scenario('walking preferences update real map controls and denied GPS stays manual', async (p) => {
-    await tab(p, '내정보').click(); await button(p, '휠체어 보행을 기본으로 설정').click();
+    await tab(p, '내정보').click(); await p.getByRole('radio', { name: '휠체어 보행', exact: true }).click();
     await tab(p, '지도·길찾기').click(); await button(p, '길찾기').click();
     assert.equal(await button(p, '휠체어').getAttribute('aria-selected'), 'true');
     await button(p, '길찾기 닫기').click(); await text(p, '가장 가까운 화장실').waitFor();
@@ -573,6 +639,32 @@ try {
     assert.equal(await toggle(p).count(), 0);
     await button(p, '건물 목록').click();
     await button(p, /^제1공학관, /).waitFor();
+  });
+  await scenario('Me default mode survives reload and stays separate from an open map route', async (p) => {
+    const settingsFile = 'fixture://campo-default-mode-v1.txt';
+    await tab(p, '내정보').click();
+    await radio(p, '휠체어 보행').click(); await radio(p, '계단 회피').click();
+    await checked(radio(p, '계단 회피'), true);
+    await p.getByRole('heading', { name: '계단 회피', exact: true }).waitFor();
+    await p.waitForFunction((path) => localStorage.getItem(path) === 'step_free', settingsFile);
+    await p.reload();
+    await button(p, '길찾기').click(); await onlyMode(p, '계단 없는 길');
+    await button(p, '길찾기 닫기').click();
+
+    await useDemo(p, '실내·계단·엘리베이터 시험', '정문 → 가상 408호 선택');
+    await button(p, '길찾기').click(); await text(p, '검사 경로 좌표').waitFor();
+    await button(p, '가장 빠른 길').click(); await onlyMode(p, '가장 빠른 길');
+    await tab(p, '내정보').click(); await radio(p, '계단 회피').waitFor();
+    await checked(radio(p, '계단 회피'), true);
+    await radio(p, '휠체어 보행').click(); await checked(radio(p, '휠체어 보행'), true);
+    await tab(p, '지도·길찾기').click(); await text(p, '검사 경로 좌표').waitFor();
+    await onlyMode(p, '가장 빠른 길');
+    await back(p); await back(p);
+    await button(p, '길찾기').click(); await onlyMode(p, '휠체어');
+
+    await p.waitForFunction((path) => localStorage.getItem(path) === 'wheelchair', settingsFile);
+    await p.evaluate((path) => localStorage.setItem(path, 'unknown-mode'), settingsFile);
+    await p.reload(); await button(p, '길찾기').click(); await onlyMode(p, '가장 빠른 길');
   });
   await scenario('granted GPS centres the map and can become the start', async (p) => {
     await p.evaluate(() => { window.__campoGps = { lat: 37.5572, lng: 127.045 }; });
@@ -626,7 +718,7 @@ try {
     await button(p, '도착: 검색해서 선택해 주세요').click();
     await saved().click();
     await text(p, '출발지와 목적지가 같습니다.').waitFor();
-    await tab(p, '내정보').click(); await button(p, '즐겨찾기에서 삭제').click();
+    await tab(p, '내정보').click(); await button(p, '제1공학관 출입구 즐겨찾기 해제').click();
     await text(p, '아직 담은 항목이 없습니다.').waitFor();
     await p.waitForFunction(() => {
       const data = localStorage.getItem('fixture://campo-favorites-v1-0.json');
@@ -1357,6 +1449,7 @@ try {
       let i = 0;
       for (const name of ['지도·길찾기', '논술', '축제', '학교행사', '내정보']) {
         await tab(p, name).click(); await selected(p, name);
+        if (name === '내정보') await p.getByRole('heading', { name, exact: true }).waitFor();
         const metrics = await p.evaluate(() => ({ width: innerWidth, height: innerHeight, bodyWidth: document.body.scrollWidth, bodyHeight: document.body.scrollHeight, tabs: [...document.querySelectorAll('[role=tab]')].map((el) => { const r = el.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height }; }) }));
         assert.ok(metrics.bodyWidth <= size.width + 1, JSON.stringify(metrics));
         assert.ok(metrics.bodyHeight <= size.height + 1, JSON.stringify(metrics));
@@ -1388,6 +1481,17 @@ try {
           assert.ok(action.height >= 44 && action.y + action.height <= nav.y + 1);
           await text(p, '등록된 공식 원문 링크가 없습니다.').scrollIntoViewIfNeeded();
           await p.screenshot({ path: join(output, `${size.width}-${size.height}-${size.fontScale ?? 1}-event-detail.png`) });
+        }
+        if (name === '내정보') {
+          const meLink = p.getByRole('link', { name: '문의처 campo@gmail.com' });
+          await meLink.scrollIntoViewIfNeeded();
+          const row = await meLink.boundingBox();
+          const caption = await exactText(p, 'campo@gmail.com').boundingBox();
+          assert.ok(row && caption && row.height >= 44 && row.x <= caption.x && caption.x + caption.width <= row.x + row.width);
+          const disclosure = button(p, '주요 사용 패키지 라이선스 전문 보기');
+          await disclosure.scrollIntoViewIfNeeded();
+          const bounds = await disclosure.boundingBox();
+          assert.ok(bounds && bounds.y + bounds.height <= metrics.tabs[0].y);
         }
       }
     }, size);

@@ -3,6 +3,7 @@ import { memo, useCallback, useDeferredValue, useEffect, useState, type ReactNod
 import { BackHandler, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { MapScreen } from './src/features/map/MapScreen.tsx';
+import { deviceDefaultMode } from './src/state/deviceDefaultMode.ts';
 import { deviceFavorites } from './src/state/deviceFavorites.ts';
 import { AppStateProvider, useAppActions, useAppSelector } from './src/state/AppState.tsx';
 import type { Tab } from './src/state/model.ts';
@@ -58,7 +59,7 @@ function AppContent() {
   };
   return <SafeAreaView style={{ flex: 1, backgroundColor: '#FFFFFF' }}>
     {page(MAP_TAB, (active) => <MapTab active={active} photoCatalog={content.catalog} photoNotice={content.photoNotice} festivalContent={content.data} />)}
-    {page('논술', (active) => (content.data ? <Essay data={content.data} active={active} reloading={content.reloading} {...source} /> : <Loading />))}
+    {page('논술', (active) => (content.data ? <Essay data={content.data} active={active} {...source} /> : <Loading />))}
     {page('축제', (active) => (content.data ? <Festival data={content.data} active={active} {...source} /> : <Loading />))}
     {page('학교행사', (active) => (content.data ? <Events data={content.data} active={active} {...source} /> : <Loading />))}
     {page('내정보', (active) => <Me active={active} contentMode={content.mode} />)}
@@ -66,5 +67,5 @@ function AppContent() {
   </SafeAreaView>;
 }
 export default function App() {
-  return <SafeAreaProvider><AppStateProvider favoritesStorage={deviceFavorites}><StatusBar style="dark" /><AppContent /></AppStateProvider></SafeAreaProvider>;
+  return <SafeAreaProvider><AppStateProvider favoritesStorage={deviceFavorites} defaultModeStorage={deviceDefaultMode}><StatusBar style="dark" /><AppContent /></AppStateProvider></SafeAreaProvider>;
 }
