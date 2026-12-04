@@ -27,6 +27,7 @@ export interface AppState {
   defaultMode: DefaultMode;
   favorites: Destination[];
   intent: RouteIntent | null;
+  returnTab?: Exclude<Tab, '지도·길찾기'> | null;
   sequence: number;
   lastEstimate: { nodeId: string; timeSec: number } | null;
 }
@@ -35,6 +36,7 @@ export const INITIAL_STATE: AppState = { tab: '지도·길찾기', defaultMode: 
 export type Action =
   | { type: 'tab'; tab: Tab }
   | { type: 'navigate'; destination: Destination }
+  | { type: 'returnFromMap' }
   | { type: 'consumed'; sequence: number }
   | { type: 'mode'; mode: DefaultMode }
   | { type: 'favorite'; destination: Destination }
@@ -43,8 +45,12 @@ export type Action =
   | { type: 'estimate'; nodeId: string; timeSec: number };
 export function appReducer(state: AppState, action: Action): AppState {
   switch (action.type) {
-    case 'tab': return { ...state, tab: action.tab };
-    case 'navigate': return { ...state, tab: '지도·길찾기', sequence: state.sequence + 1, intent: { sequence: state.sequence + 1, destination: action.destination } };
+    case 'tab': return { ...state, tab: action.tab, returnTab: null, intent: null };
+    case 'returnFromMap': return state.tab === '지도·길찾기' && state.returnTab
+      ? { ...state, tab: state.returnTab, returnTab: null, intent: null } : state;
+    case 'navigate': return { ...state, tab: '지도·길찾기',
+      returnTab: state.tab === '지도·길찾기' ? null : state.tab,
+      sequence: state.sequence + 1, intent: { sequence: state.sequence + 1, destination: action.destination } };
     case 'consumed': return state.intent?.sequence === action.sequence ? { ...state, intent: null } : state;
     case 'mode': return { ...state, defaultMode: action.mode, lastEstimate: null };
     case 'clearEstimate': return state.lastEstimate === null ? state : { ...state, lastEstimate: null };
@@ -64,7 +70,7 @@ export function resolveDestination(runtime: CampusRuntime | null, target: Destin
       lng: node.geometry.coordinates[0], lat: node.geometry.coordinates[1] } };
   }
   // A supplied stale id must never silently select an unrelated place with the same name.
-  const exact = target.nodeId ? [] : runtime?.places.filter((p) => p.name.trim() === target.searchTerm.trim()) ?? [];
+  const exact = target.nodeId || (target.kind === 'stall' && target.campus === 'festival') ? [] : runtime?.places.filter((p) => p.name.trim() === target.searchTerm.trim()) ?? [];
   if (exact.length === 1) return { kind: 'selected', place: exact[0]! };
   return { kind: 'search', query: target.searchTerm, message: `${target.name}: 연결된 지도 지점이 아직 없습니다. 실제 목적지를 검색하거나 지도에서 직접 선택해 주세요.` };
 }

@@ -68,12 +68,13 @@ interface ViewSink { moving: (view: MapView) => void; settled: (view: MapView) =
 const CampusMapView = memo(function CampusMapView({ center, label, route, from, to, places, favoriteIds, graph, buildingId, level, position, flow, onPoint, onPlace, focus = null, selected = null, fitPadding,
   photoSpots, onPhotoSpot, stepGroups, onStepGroup, preview = null, onOpenPreview,
   highlightBuildings = false, mappedBuildingIds = NO_IDS, onBuildingPress, hasBuildingPress, pickedBuildingId = null, markedBuildingId = null, highlight = null, stepFocus = null, onCenter,
-  threeD = false, onLongPress, pressPin = null, festival = null, onFestivalGate, onFestivalBooth, hideSelectedPin = false }: ViewProps) {
+  threeD = false, onLongPress, pressPin = null, festival = null, onFestivalGate, onFestivalBooth, hideSelectedPin = false, inline = false }: ViewProps) {
   const camera = useRef<CameraRef>(null);
   const [loaded, setLoaded] = useState(false);
   // Current viewport (center, zoom, bearing, size). Kept in a ref: a region event must not re-render the map. The marker
   // layer and the compass subscribe through `sinks` and re-render on their own.
   const viewRef = useRef<MapView>({ lng: center.lng, lat: center.lat, zoom: 16, bearing: 0, width: 0, height: 0 });
+  const [inlineSize, setInlineSize] = useState({ width: 0, height: 0 });
   const markerSink = useRef<ViewSink | null>(null);
   const compass = useRef<((bearing: number, pitch: number, settled: boolean) => void) | null>(null);
   const [failed, setFailed] = useState(false);
@@ -139,7 +140,8 @@ const CampusMapView = memo(function CampusMapView({ center, label, route, from, 
   const onLayout = useCallback((event: LayoutChangeEvent) => {
     const { width, height } = event.nativeEvent.layout;
     markerSink.current?.settled((viewRef.current = { ...viewRef.current, width, height }));
-  }, []);
+    if (inline) setInlineSize((size) => size.width === width && size.height === height ? size : { width, height });
+  }, [inline]);
   const onMapPress = useCallback((event: { nativeEvent: { lngLat: [number, number] | number[] } }) => {
     if (Date.now() - pinPressedAt.current < PIN_TAP_GUARD_MS) return;
     const [lng, lat] = event.nativeEvent.lngLat; onPoint({ lng: lng!, lat: lat! });
@@ -193,6 +195,16 @@ const CampusMapView = memo(function CampusMapView({ center, label, route, from, 
   useEffect(() => {
     if (loaded) camera.current?.jumpTo({ center: [center.lng, center.lat], zoom: 16 });
   }, [center.lng, center.lat, loaded]);
+  useEffect(() => {
+    if (!inline || !loaded || inlineSize.width <= 0 || inlineSize.height <= 0) return;
+    const blocks = festival?.overlay.booths ?? [];
+    const gatePoints = !places.length || blocks.length
+      ? (festival?.overlay.gates ?? []).flatMap((gate) => gate.position ? [{ lng: gate.position[0], lat: gate.position[1] }] : [])
+      : [];
+    const blockPoints = blocks.flatMap((booth) => booth.polygon.map(([lng, lat]) => ({ lng, lat })));
+    const bounds = routeBounds([...places, ...gatePoints, ...blockPoints]);
+    if (bounds) camera.current?.fitBounds(bounds, { padding: { top: 24, right: 24, bottom: 24, left: 24 }, duration: 0 });
+  }, [inline, inlineSize, loaded, places, festival]);
   useEffect(() => {
     if (!loaded) return;
     const floorPoints = places.map((p) => ({ lng: p.lng, lat: p.lat }));
@@ -253,7 +265,10 @@ const CampusMapView = memo(function CampusMapView({ center, label, route, from, 
   const visible = (place: MapProps['from']) => place && (buildingId === null || place.buildingId === buildingId && place.level === level);
   return <View accessibilityLabel={label} style={styles.frame} onLayout={onLayout}>
     {/* The native compass, attribution button and logo are off: the app draws its own compass (bottom left) and OSM_ATTRIBUTION below. */}
-    <Map style={styles.map} mapStyle={OSM_RASTER_STYLE} compass={false} attribution={false} logo={false}
+    <Map style={styles.map} {...(inline ? {
+      androidView: 'texture', dragPan: false, touchZoom: false, touchRotate: false, touchPitch: false,
+      doubleTapZoom: false, doubleTapHoldZoom: false,
+    } : {})} mapStyle={OSM_RASTER_STYLE} compass={false} attribution={false} logo={false}
       onRegionIsChanging={onMoving} onRegionDidChange={onSettled}
       onPress={onMapPress} onLongPress={onMapLongPress}
       onDidFinishLoadingMap={onLoaded} onDidFailLoadingMap={onFailed}>
@@ -365,7 +380,7 @@ const CampusMapView = memo(function CampusMapView({ center, label, route, from, 
     </Map>
     {failed && <Text accessibilityLiveRegion="polite" style={styles.error}>배경 지도를 불러오지 못했습니다. 인터넷 연결을 확인해 주세요. 수동 길찾기는 계속 이용할 수 있습니다.</Text>}
     <Text pointerEvents="none" style={styles.attribution}>{OSM_ATTRIBUTION}</Text>
-    <CompassButton bind={compass} onPress={northUp} />
+    {!inline && <CompassButton bind={compass} onPress={northUp} />}
   </View>;
 });
 type RegionEvent = { nativeEvent: { center: [number, number] | number[]; zoom: number; bearing: number; pitch?: number; userInteraction?: boolean } };

@@ -76,9 +76,10 @@ export function AppStateProvider({ children, initialState = INITIAL_STATE, favor
     return () => { if (backHandlers.get(tab) === callback) backHandlers.delete(tab); };
   }, [store, backHandlers]);
   const handleBack = useCallback(() => {
-    const tab = store.get().tab;
+    const { tab, returnTab } = store.get();
     const callback = backHandlers.get(tab);
     if (callback) { callback(); return true; }
+    if (tab === '지도·길찾기' && returnTab) { store.dispatch({ type: 'returnFromMap' }); return true; }
     if (tab !== '지도·길찾기') { store.dispatch({ type: 'tab', tab: '지도·길찾기' }); return true; }
     return false;
   }, [store, backHandlers]);

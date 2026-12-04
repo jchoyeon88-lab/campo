@@ -51,8 +51,9 @@ describe('메인 지도 `축제` 토글', () => {
   });
 
   it('축제 탭에서 들어온 길찾기(무대·부스·게이트·대기열)는 토글을 켜고 바로 길찾기를 시작한다', () => {
-    const effect = MAP_SCREEN.slice(MAP_SCREEN.indexOf("const festivalScope = scope === 'festival' || festivalOn;") - 600);
+    const effect = MAP_SCREEN.slice(MAP_SCREEN.indexOf("const runtime = scope === 'festival' ? festivalCampus.runtime : base.runtime;") - 600);
     expect(effect).toContain('setFestivalOn(true)');
+    expect(effect).toContain('else setFestivalOn(false)');
     expect(effect).toContain('festivalNodeFor(');
     expect(effect).toContain('requestFor(');
   });

@@ -5,7 +5,7 @@ import { publishedContent } from '../src/features/content/published.ts';
 import { selectStalls } from '../src/features/content/selectors.ts';
 import { gateDestination, guideFlowDestination } from '../src/features/festival/flow.ts';
 import {
-  EMPTY_GUIDE, dayLabel, festivalGuide, groupRows, inArea, noticesForDay, shortDate, stallAreas, stallNumber, timetableSlots, won,
+  EMPTY_GUIDE, dayLabel, festivalGuide, festivalHours, groupRows, inArea, noticesForDay, shortDate, stallAreas, stallNumber, timetableSlots, won,
 } from '../src/features/festival/guide.ts';
 
 describe('festival guide normalisation (optional server column)', () => {
@@ -89,4 +89,11 @@ describe('festival display helpers and route intents', () => {
     expect(contentFromRows(rows).stalls[0]).toMatchObject({ areaLabel: '한마당', mapNumber: 1, perks: ['경품'], condition: '팔로우' });
     expect(publishedContent(DEMO_CONTENT)).toEqual(DEMO_CONTENT);
   });
+});
+
+it('preserves both announced times and labels a missing time without guessing it', () => {
+  expect(festivalHours('09:00:00', '23:00:00')).toBe('09:00–23:00');
+  expect(festivalHours('09:00', null)).toBe('09:00 시작 · 종료 시각 미공지');
+  expect(festivalHours(null, '23:00')).toBe('시작 시각 미공지 · 23:00 종료');
+  expect(festivalHours(null, null)).toBeNull();
 });

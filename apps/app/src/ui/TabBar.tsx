@@ -23,7 +23,7 @@ export const TabBar = memo(function TabBar({ tab, onChange }: { tab: Tab; onChan
   const layout = screenLayout(window.width, window.height, window.fontScale);
   const current = useRef(tab);
   current.current = tab;
-  const press = useCallback((name: Tab) => { if (name !== current.current) onChange(name); }, [onChange]);
+  const press = useCallback((name: Tab) => { if (name !== current.current || name === '지도·길찾기') onChange(name); }, [onChange]);
   return <View style={s.frame}><View accessibilityRole="tablist" style={[s.tabs, { maxWidth: layout.maxContentWidth }]}>{TABS.map((name, index) => (
     <TabButton key={name} name={name} index={index} on={tab === name} short={layout.shortTabLabels} minHeight={layout.tabMinHeight} onPress={press} />
   ))}</View></View>;

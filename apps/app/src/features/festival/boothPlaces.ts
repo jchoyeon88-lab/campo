@@ -3,8 +3,19 @@
 import type { CampusData, CampusPlace } from '../../contracts.ts';
 import type { FestivalStall } from '../content/types.ts';
 
-export function stallPlaces(campus: Pick<CampusData, 'places'>, stalls: readonly FestivalStall[]): CampusPlace[] {
+export function stallPlaces(campus: Pick<CampusData, 'places'> & Partial<Pick<CampusData, 'graph'>>, stalls: readonly FestivalStall[]): CampusPlace[] {
   const ids = new Set(stalls.map((stall) => stall.nodeId).filter((id): id is string => typeof id === 'string' && id !== ''));
   if (ids.size === 0) return [];
-  return campus.places.filter((place) => ids.has(place.id));
+  const places = campus.places.filter((place) => ids.delete(place.id));
+  // Some registered route nodes have no label in the general place index.
+  for (const id of ids) {
+    const node = campus.graph?.nodes.get(id);
+    if (!node) continue;
+    places.push({
+      id, name: node.properties.name ?? '', nodeType: node.properties.node_type,
+      buildingId: node.properties.building_id, level: node.properties.level,
+      lng: node.geometry.coordinates[0], lat: node.geometry.coordinates[1],
+    });
+  }
+  return places;
 }

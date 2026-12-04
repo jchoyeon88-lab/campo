@@ -17,7 +17,8 @@ export function SourceNotice({ sourceMode = 'demo', sourceNotice, onReload, relo
       {text ? <Text style={st.body}>{text}</Text> : null}
       {detail ? <Text style={[st.body, st.detail]}>{detail}</Text> : null}
     </View>
-    {sourceNotice && onReload && <Button compact secondary disabled={reloading} title={reloading ? '불러오는 중…' : '다시 불러오기'} onPress={onReload} />}
+    {(demo || sourceNotice) && onReload && <Button compact secondary disabled={reloading}
+      title={reloading ? '불러오는 중…' : '다시 불러오기'} onPress={onReload} />}
   </View>;
 }
 

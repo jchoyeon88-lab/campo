@@ -51,7 +51,7 @@ function AppContent() {
     const back = BackHandler.addEventListener('hardwareBackPress', handleBack);
     return () => back.remove();
   }, [handleBack]);
-  const source = { sourceMode: content.mode, sourceNotice: content.notice, onReload: content.reload } as const;
+  const source = { sourceMode: content.mode, sourceNotice: content.notice, onReload: content.reload, reloading: content.reloading } as const;
   const page = (name: Tab, screen: (active: boolean) => ReactNode) => {
     const active = shownTab === name;
     return <Pane active={active}>{visited.has(name) ? screen(active) : <Loading />}</Pane>;

@@ -83,6 +83,7 @@ export function MapScreen({ active = true, photoCatalog = EMPTY_PHOTO_CATALOG, p
   // Only the fields this screen reads: a tab switch or an estimate update does not re-render the map screen.
   const defaultMode = useAppSelector((s) => s.defaultMode);
   const intentState = useAppSelector((s) => s.intent);
+  const returnTab = useAppSelector((s) => s.returnTab);
   const favorites = useAppSelector((s) => s.favorites);
   const [demo, setDemo] = useState<DemoData>('none');
   // 일반 지도(hanyang-seoul)는 지도·길찾기 탭이 늘 쓰는 지도고, 축제 전용 지도(hanyang-seoul-festival)는
@@ -265,6 +266,7 @@ export function MapScreen({ active = true, photoCatalog = EMPTY_PHOTO_CATALOG, p
   const back = useCallback(() => {
     if (roadview !== null) setRoadview(null);
     else if (navSummary !== null) setNavSummary(null);
+    else if (boothFocus !== null) setBoothFocus(null);
     else if (pressPin !== null) setPressPin(null);
     else if (preview !== null) setPreview(null);
     else if (search !== null) setSearch(null);
@@ -275,8 +277,11 @@ export function MapScreen({ active = true, photoCatalog = EMPTY_PHOTO_CATALOG, p
     else if (request !== null) { setRequest(null); setGateFocus(null); }
     else if (view === 'plan') closePlan();
     else clearSelection();
-  }, [roadview, navSummary, pressPin, preview, search, devOpen, floorPicker, mapPick, nav, request, view, selectQuery]);
-  useScreenBack(active && (roadview !== null || navSummary !== null || pressPin !== null || preview !== null || search !== null || devOpen || floorPicker !== null || mapPick !== null || nav !== null || request !== null || view === 'plan' || selected !== null), back);
+  }, [roadview, navSummary, boothFocus, pressPin, preview, search, devOpen, floorPicker, mapPick, nav, request, view, selectQuery]);
+  const canGoBackInMap = roadview !== null || navSummary !== null || boothFocus !== null || pressPin !== null ||
+    preview !== null || search !== null || devOpen || floorPicker !== null || mapPick !== null || nav !== null ||
+    request !== null || view === 'plan' || selected !== null;
+  useScreenBack(active && canGoBackInMap, back);
   const building = data.buildings.find((item) => item.id === buildingId);
   const indoorFeature = buildingId ? data.graph?.buildings.get(buildingId) : undefined;
   const indoorOutline = useMemo(() => (indoorFeature ? getBuildingOutlineForLevel(indoorFeature, level) : null), [indoorFeature, level]);
@@ -310,12 +315,15 @@ export function MapScreen({ active = true, photoCatalog = EMPTY_PHOTO_CATALOG, p
     // 축제 탭에서 시작한 부스·게이트·동선은 축제 전용 지도(hanyang-seoul-festival)의 지점이다.
     // 다른 탭(논술·학교행사·지도)의 목적지는 그대로 일반 지도(hanyang-seoul)에서 찾는다.
     const scope = campusScopeOf(target);
-    // 축제 탭에서 온 길찾기는 `축제` 토글을 켠다(축제 지도·오버레이로 바로 보인다). 다른 탭의 목적지는 토글을 그대로 둔다.
     if (scope === 'festival') setFestivalOn(true);
-    const festivalScope = scope === 'festival' || festivalOn;
-    const runtime = festivalScope ? festivalCampus.runtime ?? base.runtime : base.runtime;
-    // 무대·부스처럼 지점이 비어 있는 축제 목적지는 오버레이의 장소·부스·게이트 이름으로 지점을 찾는다(메인 무대(노천극장) 등).
-    const festivalNode = scope === 'festival' ? festivalNodeFor(drawnOverlay(overlayState), runtime?.graph.nodes, target) : null;
+    else setFestivalOn(false);
+    const runtime = scope === 'festival' ? festivalCampus.runtime : base.runtime;
+    const previousStart = festivalOn === (scope === 'festival') ? from : null;
+    if (previousStart !== from) setFrom(null);
+    setBoothFocus(null);
+    // A booth without a registered routing node opens search. Stage and gate intents still use their official overlay.
+    const festivalNode = scope === 'festival' && target.kind !== 'stall'
+      ? festivalNodeFor(drawnOverlay(overlayState), runtime?.graph.nodes, target) : null;
     const wanted = festivalNode && festivalNode !== target.nodeId ? { ...target, nodeId: festivalNode } : target;
     const { destination: resolved, start, missingFlow } = planIntent(runtime, wanted);
     if (resolved.kind === 'selected' && !missingFlow) {
@@ -325,7 +333,7 @@ export function MapScreen({ active = true, photoCatalog = EMPTY_PHOTO_CATALOG, p
       setTo(snapped ? { ...resolved.place, name: target.name } : resolved.place);
       if (start) setFrom(start);
       // 출발지가 정해져 있으면(대기열 시작 지점, 또는 앞서 고른 출발지) 길찾기를 바로 시작한다.
-      const origin = start ?? from;
+      const origin = start ?? previousStart;
       const next = origin ? requestFor(origin, resolved.place, mode) : null;
       if (next) { setRequest(next); setRouteEpoch((n) => n + 1); }
       // Route planning starts on the outdoor map even for a room: the user opens the building themselves.
@@ -947,6 +955,9 @@ export function MapScreen({ active = true, photoCatalog = EMPTY_PHOTO_CATALOG, p
             {selected
               ? <SelectionBar name={selected.name} detail={describePlace(selected)} onBack={clearSelection} onSearch={searchAgain} />
               : <><SearchBar onSearch={() => openSearch('place')} onRoute={openPlan} /><QuickChips><RestroomChip onPress={() => openSearch('restroom')} />{demo === 'none' && <FestivalChip on={festivalOn} onPress={toggleFestival} />}</QuickChips></>}
+            {returnTab && !canGoBackInMap && <QuickChips>
+              <Button compact secondary title={`← ${returnTab} 화면으로`} onPress={() => dispatch({ type: 'returnFromMap' })} />
+            </QuickChips>}
             {/* 개발 메뉴: 지도 위 배지 없이, 개발 빌드에서만 3D 버튼을 길게 눌러 연다(DEV_MENU_HINT). */}
             {__DEV__ && devOpen && <View style={st.devMenu}>
               <Text style={st.caption}>개발용 연결 시험입니다({DEMO_LABEL[demo]}). 가상 데이터는 실제 한양대 길이 아닙니다.</Text>
