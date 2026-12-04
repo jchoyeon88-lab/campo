@@ -17,7 +17,7 @@ import { useFestivalCampus } from '../../hooks/useFestivalCampus.ts';
 import { BoothMap } from './BoothMap.tsx';
 import { flowDestination, gateDestination, guideFlowDestination, type StallFlow } from './flow.ts';
 import {
-  dayLabel, festivalGuide, festivalHours, flowKindLabel, groupRows, inArea, noticesForDay, shortDate, stallAreas, stallNumber, stallPerks,
+  dayLabel, festivalClock, festivalGuide, festivalHours, flowKindLabel, groupRows, inArea, noticesForDay, shortDate, stallAreas, stallNumber, stallPerks,
   timetableSlots, won, zonesForDay, type NormalizedGuide,
 } from './guide.ts';
 
@@ -76,7 +76,7 @@ export function FestivalScreen({ data, active = true, sourceMode = 'demo', sourc
           {festival.endsOn && festival.endsOn < new Date(Date.now() + 9 * 3600_000).toISOString().slice(0, 10) && <Badge label="종료된 일정" />}
         </View>
         <HeroStats>
-          <HeroStat wrap value={firstShow ?? '공지 전'} label="메인 무대 시작" />
+          <HeroStat wrap value={firstShow ? festivalClock(firstShow) : '공지 전'} label="메인 무대 시작" />
           <HeroStat wrap value={`${dayStalls.length}곳`} label="부스·주점·편의" />
         </HeroStats>
         <HeroStat wrap value={hours ?? '공지 전'} label={dayHours ? '운영 시간' : guide.wristband?.hours ? '팔찌 수령 운영 시간' : '운영 시간'} />
@@ -102,7 +102,7 @@ export function FestivalScreen({ data, active = true, sourceMode = 'demo', sourc
         <SearchField label="축제 부스 검색" placeholder="부스·주점 이름, 구역 검색" value={query} onChangeText={setQuery} />
         {query.length > 0 && <Button compact tone="ghost" title="검색어 지우기" onPress={() => setQuery('')} />}
         <SectionHeader title={currentArea === '전체' ? '배치도와 목록' : `${currentArea} 배치`} caption="위치가 등록된 부스를 지도에 표시합니다." trailing={<Badge label={`${stalls.length}곳`} tone="navy" />} />
-        <BoothMap stalls={stalls} onSelect={(row) => setSelectedId(row.id)} />
+        <BoothMap showLayout={stalls.length > 0 && category === '전체' && currentArea === '전체' && !query.trim()} stalls={stalls} onSelect={(row) => setSelectedId(row.id)} />
         {stalls.length === 0 && <>
           <Empty message="조건에 맞는 부스가 없습니다. 날짜·분류·구역·검색어를 바꿔 주세요." />
           {(category !== '전체' || currentArea !== '전체' || query.length > 0) && <Button secondary title="검색 및 필터 초기화" onPress={clearFilters} />}
@@ -151,13 +151,14 @@ function Timetable({ performances, guide, demo }: { performances: FestivalPerfor
   return <>
     <SectionHeader title="메인 무대 타임테이블" caption={stage} trailing={slots.length > 0 ? <Badge label={`${performances.length}팀`} tone="blue" /> : null} />
     {slots.length === 0 && <Empty message="이 날짜의 공연 정보가 아직 공개되지 않았습니다." />}
-    {slots.map((slot, index) => <TimelineSlot key={slot.startsAt} time={slot.startsAt} caption="부터" last={index === slots.length - 1}>
+    {slots.map((slot, index) => <TimelineSlot key={slot.startsAt} time={festivalClock(slot.startsAt)} caption="부터" last={index === slots.length - 1}>
       <Card raised={false} style={st.slotCard}>
         {groupRows(slot.rows).map((block, index) => <View key={block.rows[0]!.id} style={[st.lineup, index > 0 && st.rowDivider]}>
           {block.group && <Badge label={block.group} tone={GROUP_TONE[block.group] ?? 'neutral'} solid={block.group === '아티스트'} />}
-          {block.rows.map((row) => <View key={row.id}>
-            <Text style={block.group === '아티스트' ? st.artist : st.act}>{row.artist}{row.endsAt ? ` · ~${row.endsAt}` : ''}</Text>
-            {row.description && <Caption>{row.description}</Caption>}
+          {block.rows.map((row, rowIndex) => <View key={row.id}>
+            <Text style={block.group === '아티스트' ? st.artist : st.act}>{row.artist}{row.endsAt ? ` · ~${festivalClock(row.endsAt)}` : ''}</Text>
+            {row.description && !block.rows.slice(0, rowIndex).some((previous) => previous.description === row.description) &&
+              <Caption>{row.description}</Caption>}
           </View>)}
         </View>)}
       </Card>

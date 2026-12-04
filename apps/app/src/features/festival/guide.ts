@@ -112,11 +112,14 @@ export function stallAreas(data: ContentData, dayId: string | undefined): string
   const rows = data.stalls.filter((row) => row.dayId === dayId).sort((a, b) => a.sortOrder - b.sortOrder);
   return [...new Set(rows.map((row) => text(row.areaLabel)).filter((value): value is string => value !== null))];
 }
+export function festivalClock(value: string): string {
+  return value.replace(/^(\d{2}:\d{2}):00$/, '$1');
+}
+
 export function festivalHours(opensAt: string | null | undefined, closesAt: string | null | undefined): string | null {
-  if (!opensAt && !closesAt) return null;
-  if (!opensAt) return `시작 시각 미공지 · ${closesAt} 종료`;
-  if (!closesAt) return `${opensAt} 시작 · 종료 시각 미공지`;
-  return `${opensAt}–${closesAt}`;
+  if (!opensAt) return closesAt ? `시작 시각 미공지 · ${festivalClock(closesAt)} 종료` : null;
+  if (!closesAt) return `${festivalClock(opensAt)} 시작 · 종료 시각 미공지`;
+  return `${festivalClock(opensAt)}–${festivalClock(closesAt)}`;
 }
 
 export function inArea(row: FestivalStall, area: string): boolean { return area === '전체' || text(row.areaLabel) === area; }

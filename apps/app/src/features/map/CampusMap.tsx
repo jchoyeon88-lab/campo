@@ -197,9 +197,12 @@ const CampusMapView = memo(function CampusMapView({ center, label, route, from, 
   }, [center.lng, center.lat, loaded]);
   useEffect(() => {
     if (!inline || !loaded || inlineSize.width <= 0 || inlineSize.height <= 0) return;
-    const points = places.length ? places : (festival?.overlay.gates ?? []).flatMap((gate) =>
-      gate.position ? [{ lng: gate.position[0], lat: gate.position[1] }] : []);
-    const bounds = routeBounds(points);
+    const blocks = festival?.overlay.booths ?? [];
+    const gatePoints = !places.length || blocks.length
+      ? (festival?.overlay.gates ?? []).flatMap((gate) => gate.position ? [{ lng: gate.position[0], lat: gate.position[1] }] : [])
+      : [];
+    const blockPoints = blocks.flatMap((booth) => booth.polygon.map(([lng, lat]) => ({ lng, lat })));
+    const bounds = routeBounds([...places, ...gatePoints, ...blockPoints]);
     if (bounds) camera.current?.fitBounds(bounds, { padding: { top: 24, right: 24, bottom: 24, left: 24 }, duration: 0 });
   }, [inline, inlineSize, loaded, places, festival]);
   useEffect(() => {

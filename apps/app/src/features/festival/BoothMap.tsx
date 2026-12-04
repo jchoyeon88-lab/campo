@@ -11,10 +11,11 @@ import { drawnOverlay } from './overlay.ts';
 import { stallPlaces } from './boothPlaces.ts';
 import { stallNumber } from './guide.ts';
 
-export function BoothMap({ stalls, onSelect, detail = false }: {
+export function BoothMap({ stalls, onSelect, detail = false, showLayout = false }: {
   stalls: readonly FestivalStall[];
   onSelect: (stall: FestivalStall) => void;
   detail?: boolean;
+  showLayout?: boolean;
 }) {
   const campus = useFestivalCampus();
   const overlay = drawnOverlay(useFestivalOverlay());
@@ -24,10 +25,10 @@ export function BoothMap({ stalls, onSelect, detail = false }: {
     const number = stallNumber(stall);
     return { ...place, name: number === null ? stall.name : `${number}번 ${stall.name}` };
   }), [campus, stalls]);
-  // Inline booth results only include registered list nodes. The full map still displays all official blocks.
+  // Show the official layout for the unfiltered list. Search results only show matched list pins and the gate context.
   const festival = useMemo(() => overlay ? {
-    overlay: { ...overlay, booths: [] }, selectedGateId: null, draft: overlay.draft === true,
-  } : null, [overlay]);
+    overlay: showLayout ? overlay : { ...overlay, booths: [] }, selectedGateId: null, draft: overlay.draft === true,
+  } : null, [overlay, showLayout]);
   if (!places.length && (detail || !festival)) return <Empty message="지도에 등록된 부스 위치가 없습니다." />;
   const center = detail ? places[0]! : campus.campus?.center ?? places[0];
   if (!center) return <Empty message="축제 지도를 불러오고 있습니다." />;
