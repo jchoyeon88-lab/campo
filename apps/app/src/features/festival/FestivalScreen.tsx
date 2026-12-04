@@ -200,7 +200,7 @@ function StallDetail({ stall, demo, onBack, onFlow }: { stall: FestivalStall; de
     <Card><Text style={st.cardTitle}>동선 안내</Text><Caption>입장=파랑 · 대기=주황 · 퇴장=회색으로 지도에 표시합니다.</Caption>
       {(['enter', 'queue', 'exit'] as const).map((flow) => <Button key={flow} compact secondary title={FLOW_LABEL[flow]} onPress={() => onFlow(flow)} />)}
     </Card>
-    <BoothMap stalls={[stall]} onSelect={() => undefined} />
+    <BoothMap detail stalls={[stall]} onSelect={() => undefined} />
   </>;
 }
 
