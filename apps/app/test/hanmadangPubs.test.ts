@@ -29,6 +29,13 @@ const overlay = parsed.overlay!;
 const PUBS = overlay.booths.filter((booth) => booth.id.startsWith('booth-hanmadang-'));
 const ZONE = '한마당 주점';
 
+/** 지도 편집기의 광장 폴리곤(outdoor.geojson의 kind=plaza). */
+const PLAZAS = (JSON.parse(read('../../../data/campuses/hanyang-seoul-festival/outdoor.geojson')) as {
+  features: { properties: { kind?: string }; geometry: { coordinates: Position[][] } }[];
+}).features
+  .filter((feature) => feature.properties.kind === 'plaza')
+  .map((feature) => feature.geometry.coordinates[0]!);
+
 /** 배치표 1일차(10/1) 표 그대로. */
 const DAY1: [string, string][] = [
   ['booth-hanmadang-b1', '1. 오렌지볼'],
@@ -98,6 +105,11 @@ function pointSegment(p: XY, a: XY, b: XY): number {
   return Math.hypot(p[0] - (a[0] + t * dx), p[1] - (a[1] + t * dy));
 }
 
+/** 링 a의 꼭짓점에서 링 b의 변까지 가장 짧은 거리(m). 한쪽이 다른 쪽 안에 있어도 그대로 잰다. */
+function ringToRingDistance(a: readonly XY[], b: readonly XY[]): number {
+  return Math.min(...a.map((p) => Math.min(...edges(b).map(([c, d]) => pointSegment(p, c, d)))));
+}
+
 /** 두 링 사이의 가장 짧은 거리(m). 겹치면 0. */
 function ringGap(a: readonly XY[], b: readonly XY[]): number {
   if (ringsOverlap(a, b)) return 0;
@@ -152,6 +164,25 @@ describe('한마당 주점 부스 블록(축제 오버레이)', () => {
     }
   });
 
+  it('모든 천막이 한마당 광장 폴리곤 안에 선다(7번은 우체국 위 포장 길)', () => {
+    // 한마당 광장은 OSM 「한마당」 표지 노드(127.043576, 37.557101)가 들어 있는 폴리곤 하나다.
+    const at = toXY([[127.043576, 37.557101]])[0]!;
+    const hanmadang = PLAZAS.filter((ring) => pointInRing(at, toXY(ring)));
+    expect(hanmadang).toHaveLength(1);
+    const plaza = toXY(hanmadang[0]!);
+    for (const booth of PUBS) {
+      const ring = toXY(booth.polygon);
+      if (booth.id === 'booth-hanmadang-d1') {
+        // 7번은 광장 밖(우체국 위·88계단 서쪽 끝 아래)의 포장 길에 서고, 광장 가장자리에서 3 m 안이다.
+        expect(ring.some((p) => pointInRing(p, plaza)), booth.id).toBe(false);
+        expect(ringToRingDistance(ring, plaza), booth.id).toBeLessThan(3);
+        continue;
+      }
+      for (const p of ring) expect(pointInRing(p, plaza), `${booth.id} 꼭짓점 (${p[0].toFixed(1)}, ${p[1].toFixed(1)})`).toBe(true);
+      expect(ringToRingDistance(ring, plaza), booth.id).toBeGreaterThan(0.5); // 광장 가장자리에서 0.5 m 넘게 안쪽
+    }
+  });
+
   it('배치표 그대로: 11→13은 왼쪽 위에서 오른쪽 아래로, 2·3·4 / 6·5는 오른쪽 위로, 8·9·10은 세로로', () => {
     const center = (id: string): XY => {
       const ring = toXY(overlay.booths.find((b) => b.id === id)!.polygon);
@@ -190,8 +221,8 @@ describe('한마당 주점 부스 블록(축제 오버레이)', () => {
       expect(angle(`booth-hanmadang-${k}`)).toBeGreaterThan(20); // / 방향(북동으로 올라간다)
     }
 
-    // 7번(d1)은 우체국 바로 위, 88계단 서쪽 끝 아래. 6칸 무리보다 남서쪽에 홀로 선다.
-    expect(d1![0]).toBeLessThan(c1![0]);
+    // 7번(d1)은 우체국 바로 위, 88계단 서쪽 끝 아래. 6칸 무리보다 남동쪽에 홀로 선다.
+    expect(d1![0]).toBeGreaterThan(c4![0]);
     expect(d1![1]).toBeLessThan(c5![1]);
 
     // 아래 세로 줄(8·9·10 = 2일차 7·8): 학생복지관 서쪽 길, 8번이 맨 위.
