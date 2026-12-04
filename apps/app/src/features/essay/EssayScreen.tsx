@@ -4,6 +4,7 @@ import { SourceNotice, type SourceProps } from '../content/SourceNotice.tsx';
 import { selectEssays } from '../content/selectors.ts';
 import type { ContentData, EssaySession } from '../content/types.ts';
 import { essayDestination } from '../content/destinations.ts';
+import { campusScopeOf } from '../../campus/scope.ts';
 import { useAppActions, useAppSelector } from '../../state/AppState.tsx';
 import { useScreenBack } from '../../ui/useScreenBack.ts';
 import { Badge, Body, Bullets, Button, Caption, Divider, Empty, Glass, Hero, HeroStat, HeroStats, Page, SearchField, SectionHeader, s } from '../../ui/kit.tsx';
@@ -33,7 +34,9 @@ export function EssayScreen({ data, active = true, sourceMode = 'demo', sourceNo
   const demo = sourceMode === 'demo';
   const back = useCallback(() => setSelectedId(null), []);
   useScreenBack(active && !!selected, back);
-  const travel = selected?.destinationNodeId && lastEstimate?.nodeId === selected.destinationNodeId ? lastEstimate.timeSec : null;
+  const destination = selected ? essayDestination(selected, demo) : null;
+  const travel = destination?.nodeId && lastEstimate?.nodeId === destination.nodeId && lastEstimate.campus === campusScopeOf(destination)
+    ? lastEstimate.timeSec : null;
   // Scope checks to the source, exam, date and room so data refreshes cannot transfer checks to a different session.
   const scope = selected ? JSON.stringify([sourceMode, selected.id, selected.examDate, selected.startsAt, selected.buildingCode, selected.roomLabel, selected.destinationNodeId]) : '';
   function toggle(id: string) {

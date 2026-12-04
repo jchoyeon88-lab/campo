@@ -292,10 +292,14 @@ export function MapScreen({ active = true, photoCatalog = EMPTY_PHOTO_CATALOG, p
   useEffect(() => { if (request === null && nav === null) setMode(defaultMode); }, [defaultMode]);
   // 다른 탭으로 가면 GPS를 끈다(센서는 active일 때만 켜진다). 안내 카드는 그대로 두어 돌아오면 이어서 본다.
   useEffect(() => { if (!active) { gpsGeneration.current++; setGpsBusy(false); } }, [active]);
-  useEffect(() => { if (!route) dispatch({ type: 'clearEstimate' }); }, [route, dispatch]);
   useEffect(() => {
-    if (demo === 'none' && route && to && data.graph?.nodes.has(to.id)) dispatch({ type: 'estimate', nodeId: to.id, timeSec: route.timeSec });
-  }, [route, to, demo, data.graph, dispatch]);
+    const nodeId = request?.to?.kind === 'node' ? request.to.nodeId : null;
+    if (demo === 'none' && route && nodeId && to?.id === nodeId) {
+      dispatch({ type: 'estimate', campus: favoriteCampus, nodeId, timeSec: route.timeSec });
+    } else {
+      dispatch({ type: 'clearEstimate' });
+    }
+  }, [route, request?.to, to?.id, demo, favoriteCampus, dispatch]);
   useEffect(() => {
     if (gps.mode === 'INDOOR' || !sensors.running || !gps.rerouteRequested || !gps.position || !isValidLngLat(gps.position.lng, gps.position.lat) || !to || gps.position.skipped || gps.position.free || lastReroute.current === gps.fixCount) return;
     lastReroute.current = gps.fixCount;

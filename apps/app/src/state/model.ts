@@ -29,7 +29,7 @@ export interface AppState {
   intent: RouteIntent | null;
   returnTab?: Exclude<Tab, '지도·길찾기'> | null;
   sequence: number;
-  lastEstimate: { nodeId: string; timeSec: number } | null;
+  lastEstimate: { campus: CampusScope; nodeId: string; timeSec: number } | null;
 }
 // 가운데 탭(지도·길찾기)에서 시작한다. TABS의 순서(화면 배치용)와는 독립적으로 고정한다.
 export const INITIAL_STATE: AppState = { tab: '지도·길찾기', defaultMode: 'shortest', favorites: [], intent: null, sequence: 0, lastEstimate: null };
@@ -42,7 +42,7 @@ export type Action =
   | { type: 'favorite'; destination: Destination }
   | { type: 'restoreFavorites'; favorites: Destination[] }
   | { type: 'clearEstimate' }
-  | { type: 'estimate'; nodeId: string; timeSec: number };
+  | { type: 'estimate'; campus: CampusScope; nodeId: string; timeSec: number };
 export function appReducer(state: AppState, action: Action): AppState {
   switch (action.type) {
     case 'tab': return { ...state, tab: action.tab, returnTab: null, intent: null };
@@ -57,7 +57,7 @@ export function appReducer(state: AppState, action: Action): AppState {
     case 'restoreFavorites': return { ...state, favorites: action.favorites };
     case 'favorite': return { ...state, favorites: state.favorites.some((item) => item.key === action.destination.key)
       ? state.favorites.filter((item) => item.key !== action.destination.key) : [...state.favorites, action.destination] };
-    case 'estimate': return Number.isFinite(action.timeSec) && action.timeSec >= 0 ? { ...state, lastEstimate: { nodeId: action.nodeId, timeSec: action.timeSec } } : state;
+    case 'estimate': return Number.isFinite(action.timeSec) && action.timeSec >= 0 ? { ...state, lastEstimate: { campus: action.campus, nodeId: action.nodeId, timeSec: action.timeSec } } : state;
   }
 }
 export type DestinationResolution = { kind: 'selected'; place: CampusPlace } | { kind: 'search'; query: string; message: string };

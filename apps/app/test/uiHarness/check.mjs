@@ -287,6 +287,7 @@ try {
     const timeline = p.getByRole('progressbar', { name: '입실 동선 체크리스트 진행률' });
     await arrival.click();
     await button(p, '검사: 다른 고사장 경로').click(); await absent(depart);
+    await button(p, '검사: 같은 지점의 축제 경로').click(); await absent(depart);
     assert.equal(await timeline.getAttribute('aria-valuemax'), '2');
     await button(p, '검사: 10분 경로').click(); await depart.waitFor(); await depart.click();
     const firstTime = await depart.getAttribute('aria-label');
